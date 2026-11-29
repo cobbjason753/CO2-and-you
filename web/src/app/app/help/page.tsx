@@ -1,5 +1,6 @@
 import { houseContext } from '@/lib/houses'
-import { Card, PageHeader, Field, Input, Textarea } from '@/components/ui'
+import { Card, PageHeader, Field, Input, Textarea, LinkButton } from '@/components/ui'
+import { assistantEnabled } from '@/lib/assistant/agent'
 import { ActionForm } from '@/components/forms'
 import { contactSupport } from '../actions'
 
@@ -17,6 +18,16 @@ export default async function HelpPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Help" />
+
+      {house && assistantEnabled() && (
+        <Card title="Ask the help assistant">
+          <p className="mb-3 text-sm text-muted">
+            Get answers about setup and the app, or have it check why a sensor isn&apos;t connecting. It can see your sensors&apos; status, and hands you over to a person if
+            it can&apos;t sort it out.
+          </p>
+          <LinkButton href="/app/assistant">Start a chat</LinkButton>
+        </Card>
+      )}
 
       <Card title="What the CO2 numbers mean" className="scroll-mt-20">
         <div id="co2" />
@@ -67,6 +78,10 @@ export default async function HelpPage() {
           We collect CO2, temperature and humidity every 5 minutes, plus basic device health (firmware version, WiFi signal). These patterns can show when people are
           home, asleep or away, so only members of your household can see them, our staff only look when helping you, and we never sell your data. You can download
           or delete everything from your Account page.
+        </p>
+        <p className="mt-2 text-sm">
+          If you use the help assistant, your messages and your sensors&apos; status are sent to our AI provider (Anthropic) to write the replies. Chats are saved with your
+          account so our support team can follow up and improve answers, and are deleted with your account.
         </p>
       </Card>
 

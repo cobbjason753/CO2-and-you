@@ -23,6 +23,7 @@ touches the database.
 - Household: invite viewers by email, owner/viewer roles, rename house, time zone, several houses with a switcher.
 - Account: profile, °F/°C, password, optional two-step verification (authenticator app), subscription status and link to Stripe's billing page, download my data (ZIP), delete my account.
 - Help: CO2 explainer, setup, calibration, privacy summary, contact support (house and device status attached automatically).
+- **Help assistant** (`/app/assistant`, plus an "Ask for help" button on every portal page): an AI chat for first-line support — what the numbers mean, setup, using the app, and why a sensor isn't connecting. It reads the customer's own sensors (online/offline, last check-in, WiFi signal, firmware, refused uploads, whether the CO2 part is measuring, recent readings) and hands over to support with the chat attached, on request or when it can't fix the problem. Customers can rate answers. Needs `ANTHROPIC_API_KEY`; hidden otherwise. See [Help assistant](#help-assistant) below.
 
 **Phone app (installable web app)**
 - Customers install CobSci from the browser (Android: *Install app*; iPhone: Share › *Add to Home Screen*); it opens full-screen with its own icon. Set up under Account › App & notifications, with a dismissible "Get the app" banner on Home.
@@ -38,6 +39,7 @@ touches the database.
 - Firmware releases: upload a `.bin` or link a GitHub Release asset, draft → pilot → general → retired.
 - Business metrics: active subscriptions, past due, 30-day churn, devices shipped (by month), devices reporting.
 - Support inbox, audit log, email outbox, staff roles.
+- Help assistant: every chat with its tool calls and results, ratings, which ones were handed to support, estimated model cost. Opening a chat is audited.
 
 **Device API** — see [docs/device-api.md](docs/device-api.md).
 
@@ -104,6 +106,26 @@ Tests: `npm test` (backend logic against a `cobsci_test` database) and
    `customer.subscription.*`, `invoice.paid`, `invoice.payment_failed`, and set `STRIPE_WEBHOOK_SECRET`.
    Give each Stripe Product a metadata key `devices` (sensors per unit: 1, 3, or 0 for a power supply).
    Turn on the Stripe customer portal so "Manage billing" works.
+
+## Help assistant
+
+Turn it on by setting `ANTHROPIC_API_KEY` in Vercel (key from console.anthropic.com), then redeploy. Optional
+`ASSISTANT_MODEL` picks the model for new chats (default `claude-opus-5-5`; `claude-sonnet-5-5` and `claude-haiku-5-5`
+cost less — try them against real questions before switching). Run `npm run migrate` for the new tables.
+
+- **Where the code is**: `src/lib/assistant/knowledge.ts` (instructions and product knowledge: update it when the Help
+  page, setup flow or the sensor's screens change), `tools.ts` (the lookups and the sensor diagnosis), `agent.ts` (the
+  conversation loop), `src/app/api/assistant/route.ts` (streams replies), `src/components/portal/assistant-chat.tsx`.
+- **What it can see and do**: read-only lookups limited to the signed-in customer's current house (the house comes from
+  the session, never from the model), plus opening a support request after the customer agrees. It can't change
+  settings, sensors, orders or billing.
+- **Limits**: 2,000 characters per message, 30 messages per customer per hour, 40 per chat; support hand-offs share the
+  contact form's limit of 5 per hour. Replies use low effort and prompt caching to keep cost down; if Anthropic's
+  safety checks decline a reply, the API retries it on a fallback model, and failing that the customer is pointed to
+  "Talk to a person".
+- **Privacy**: messages and sensor status go to Anthropic to generate replies (the Help page says so). Chats are kept
+  with the account, included in "download my data", and deleted with the account or house.
+- **Cost**: shown as an estimate in Admin › Assistant; the Anthropic Console has the real bill.
 
 ## Decisions made for the proof of concept
 

@@ -15,6 +15,7 @@ const NAV: NavItem[] = [
   { href: '/admin/firmware', label: 'Firmware' },
   { href: '/admin/metrics', label: 'Metrics' },
   { href: '/admin/support', label: 'Support' },
+  { href: '/admin/assistant', label: 'Assistant' },
   { href: '/admin/audit', label: 'Audit' },
   { href: '/admin/emails', label: 'Emails' },
 ]

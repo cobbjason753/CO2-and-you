@@ -3,6 +3,8 @@ import { houseContext } from '@/lib/houses'
 import { Logo } from '@/components/logo'
 import { TopNav, BottomNav, type NavItem } from '@/components/portal/nav'
 import { HouseSwitcher } from '@/components/portal/house-switcher'
+import { AssistantButton } from '@/components/portal/assistant-button'
+import { assistantEnabled } from '@/lib/assistant/agent'
 import { switchHouse } from './actions'
 import { logout } from '../(auth)/actions'
 
@@ -52,6 +54,7 @@ export default async function PortalLayout({ children }: { children: React.React
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-5">{children}</main>
+      {house && assistantEnabled() && <AssistantButton />}
       <BottomNav items={PHONE} root="/app" />
     </div>
   )
