@@ -15,6 +15,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "bwip-js": "^4.11.4",
     "esptool-js": "^0.7.0",
     "fflate": "^0.8.3",

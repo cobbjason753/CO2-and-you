@@ -17,6 +17,9 @@ export default async function SupportPage() {
           action={<ActionForm action={closeSupport} submit={r.status === 'open' ? 'Close' : 'Reopen'} kind="secondary" size="sm"><input type="hidden" name="id" value={r.id} /></ActionForm>}>
           <p className="text-xs text-muted">{r.user_id ? <Link className="text-brand" href={`/admin/customers/${r.user_id}`}>{r.email}</Link> : r.email} · {new Date(r.created_at).toLocaleString('en-US')} · house {r.house_id}</p>
           <p className="mt-2 whitespace-pre-wrap text-sm">{r.body}</p>
+          {r.context?.assistant_conversation_id && (
+            <p className="mt-2 text-xs"><Link className="text-brand" href={`/admin/assistant/${r.context.assistant_conversation_id}`}>Open the help assistant chat</Link></p>
+          )}
           <details className="mt-2 text-xs"><summary className="cursor-pointer text-muted">Attached house &amp; device info</summary><pre className="mt-1 overflow-x-auto rounded bg-surface-2 p-2">{JSON.stringify(r.context, null, 2)}</pre></details>
         </Card>
       ))}

@@ -40,6 +40,18 @@ export async function GET() {
   files['houses.json'] = strToU8(JSON.stringify(detail, null, 2))
   files['orders.json'] = strToU8(JSON.stringify(await q('SELECT number, status, device_qty, items, created_at, shipped_at FROM orders WHERE user_id = $1', [user.id]), null, 2))
   files['support.json'] = strToU8(JSON.stringify(await q('SELECT id, subject, body, created_at FROM support_requests WHERE user_id = $1', [user.id]), null, 2))
+  files['help-assistant-chats.json'] = strToU8(
+    JSON.stringify(
+      await q(
+        `SELECT c.id AS chat, c.house_id, m.role, m.text, m.created_at FROM assistant_conversations c
+           JOIN assistant_messages m ON m.conversation_id = c.id
+          WHERE c.user_id = $1 AND m.visible AND m.text <> '' ORDER BY c.created_at, m.id`,
+        [user.id],
+      ),
+      null,
+      2,
+    ),
+  )
   const zip = zipSync(files, { level: 6 })
   return new Response(new Uint8Array(zip), {
     headers: { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="co2andyou-data-${new Date().toISOString().slice(0, 10)}.zip"` },

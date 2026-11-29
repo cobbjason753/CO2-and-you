@@ -9,6 +9,7 @@ const LINKS = [
   { href: '/app/household', label: 'Household', sub: 'Members, invites, houses' },
   { href: '/app/account#app', label: 'App & notifications', sub: 'Install CobSci on your phone, alert notifications' },
   { href: '/app/account', label: 'Account', sub: 'Profile, password, billing, your data' },
+  { href: '/app/assistant', label: 'Help assistant', sub: 'Ask about setup, the app, or a sensor that isn’t connecting' },
   { href: '/app/help', label: 'Help', sub: 'CO2 explained, setup, calibration, contact us' },
 ]
 

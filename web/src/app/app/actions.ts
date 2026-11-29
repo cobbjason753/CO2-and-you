@@ -18,6 +18,7 @@ import { headers } from 'next/headers'
 import { saveSubscription, removeSubscription, pushToUsers, pushEnabled, type SubscriptionJSON } from '@/lib/push'
 import { env } from '@/lib/env'
 import { run, str, int, UserError, type FormState } from '@/lib/action'
+import { createSupportRequest, SupportRateLimited } from '@/lib/support'
 
 // ---------- house switching ----------
 export async function switchHouse(d: FormData) {
@@ -360,29 +361,14 @@ export async function deleteAccount(_: FormState, d: FormData): Promise<FormStat
 export async function contactSupport(_: FormState, d: FormData): Promise<FormState> {
   return run(async () => {
     const { user, house } = await requireHouse()
-    if (!(await rateLimit(`support:${user.id}`, 5, 3600))) throw new UserError('Too many messages. Try again in an hour.')
     const subject = str(d, 'subject').slice(0, 120)
     const body = str(d, 'body').slice(0, 5000)
     if (!subject || !body) throw new UserError('Add a subject and a message.')
     // House and device details are attached automatically so support doesn't have to ask.
-    const devices = await q(
-      `SELECT d.id, r.name AS room, d.fw_version, d.last_seen_at, d.last_rssi, d.last_co2, d.status
-         FROM devices d LEFT JOIN rooms r ON r.id = d.room_id WHERE d.house_id = $1`,
-      [house.id],
-    )
-    const context = { house_id: house.id, house_name: house.name, devices }
-    const row = await one<{ id: number }>(
-      'INSERT INTO support_requests (user_id, house_id, email, subject, body, context) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
-      [user.id, house.id, user.email, subject, body, JSON.stringify(context)],
-    )
-    const deviceLines = devices.map((x: any) => `${x.id} · ${x.room ?? 'unnamed'} · fw ${x.fw_version ?? '?'} · last seen ${x.last_seen_at ? new Date(x.last_seen_at).toISOString() : 'never'} · RSSI ${x.last_rssi ?? '?'}`)
-    await sendEmail(env.supportEmail(), `[Support #${row!.id}] ${subject}`, subject, [
-      { p: `From ${user.name || ''} <${user.email}>` },
-      { p: body },
-      { small: `House ${house.id} (${house.name})` },
-      ...deviceLines.map((small) => ({ small })),
-    ], 'support')
-    return `Thanks — we got it (request #${row!.id}). We'll reply to ${user.email}.`
+    const id = await createSupportRequest(user, house, subject, body).catch((e) => {
+      throw e instanceof SupportRateLimited ? new UserError(e.message) : e
+    })
+    return `Thanks — we got it (request #${id}). We'll reply to ${user.email}.`
   })
 }
 
