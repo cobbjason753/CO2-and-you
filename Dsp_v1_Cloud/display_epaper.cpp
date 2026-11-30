@@ -1,0 +1,263 @@
+// 2.13" e-ink HAT, 250x122 black/white, SPI (LAFVIN / Waveshare-compatible). EXPERIMENTAL.
+//
+// E-ink is not an OLED: a full refresh takes ~2 s and flashes, a partial one ~0.3 s, and the
+// image stays on the glass with no power. So instead of redrawing every loop like the OLED:
+//   - each screen is described by a short "key" string, and the panel is only touched when
+//     the key changes (new reading, new room name, link status change, setup prompt...);
+//   - updates are partial, with a full refresh every EPD_FULL_REFRESH_EVERY updates to clear
+//     ghosting;
+//   - CO2, temperature and humidity share one screen instead of rotating every 15 s.
+#include "display.h"
+#if DISPLAY_TYPE == DISPLAY_EPAPER
+
+#include <Arduino.h>
+#include <SPI.h>
+#include <GxEPD2_BW.h>
+#include <Fonts/FreeSans9pt7b.h>
+#include <Fonts/FreeSansBold12pt7b.h>
+#include <Fonts/FreeSansBold24pt7b.h>
+#include <qrcode.h>          // QR generator built into the ESP32 core (ESP-IDF)
+
+static GxEPD2_BW<EPD_PANEL, EPD_PANEL::HEIGHT> epd(EPD_PANEL(EPD_PIN_CS, EPD_PIN_DC, EPD_PIN_RST, EPD_PIN_BUSY));
+
+static bool epdOK = false;
+static bool asleep = false;
+static String lastKey;           // what is on the glass now ("" = unknown, force a redraw)
+static int partialCount = 0;
+static bool needFull = true;     // first draw after power-up / wake must be a full refresh
+
+static const int W = 250;        // landscape (rotation 1)
+static const int H = 122;
+
+bool displayBegin() {
+  SPI.begin(EPD_PIN_SCK, -1, EPD_PIN_MOSI, EPD_PIN_CS);
+  epd.init(0, true, 2, false, SPI, SPISettings(4000000, MSBFIRST, SPI_MODE0));
+  epd.setRotation(1);
+  epd.setTextColor(GxEPD_BLACK);
+  epd.setTextWrap(false);
+  epdOK = true;   // e-paper has no "are you there" query; a missing panel just stays blank
+  Serial.println("CP4: e-paper initialised (2.13in 250x122)");
+  return epdOK;
+}
+
+bool displayReady() { return epdOK; }
+
+// ---- helpers ----
+static void push() {
+  if (needFull || partialCount >= EPD_FULL_REFRESH_EVERY) {
+    epd.display(false);          // full refresh (also powers the panel off)
+    partialCount = 0;
+    needFull = false;
+  } else {
+    epd.display(true);           // partial refresh
+    epd.powerOff();              // panel keeps the image; saves power and heat near the sensor
+    partialCount++;
+  }
+}
+
+// Returns false if this exact screen is already showing.
+static bool beginScreen(const String& key) {
+  if (!epdOK) return false;
+  if (asleep) displayWake();
+  if (key == lastKey) return false;
+  lastKey = key;
+  epd.setFullWindow();
+  epd.fillScreen(GxEPD_WHITE);
+  epd.setTextColor(GxEPD_BLACK);
+  return true;
+}
+
+static uint16_t textWidth(const char* s) {
+  int16_t x1, y1; uint16_t w, h;
+  epd.getTextBounds(s, 0, 0, &x1, &y1, &w, &h);
+  return w;
+}
+
+static void printCentered(const char* s, int baselineY) {
+  int16_t x1, y1; uint16_t w, h;
+  epd.getTextBounds(s, 0, 0, &x1, &y1, &w, &h);
+  epd.setCursor((W - (int)w) / 2 - x1, baselineY);
+  epd.print(s);
+}
+
+static void printSmall(const char* s, int x, int topY) {   // built-in 6x8 font, y = top of text
+  epd.setFont(nullptr);
+  epd.setTextSize(1);
+  epd.setCursor(x, topY);
+  epd.print(s);
+}
+
+// Header bar: room name (or product name) on the left.
+static void drawHeader(const char* name) {
+  epd.setFont(&FreeSans9pt7b);
+  String n = (name && name[0]) ? String(name) : String("CO2 & You");
+  while (n.length() > 1 && textWidth(n.c_str()) > W - 8) n.remove(n.length() - 1);
+  epd.setCursor(4, 15);
+  epd.print(n);
+  epd.drawFastHLine(0, 21, W, GxEPD_BLACK);
+}
+
+// ---- screens ----
+void displaySleep() {
+  if (!epdOK || asleep) return;
+  // "Screen & light" off: leave the glass blank, then put the controller in deep sleep.
+  epd.setFullWindow();
+  epd.fillScreen(GxEPD_WHITE);
+  epd.display(false);
+  epd.hibernate();
+  asleep = true;
+  lastKey = "";
+}
+
+void displayWake() {
+  if (!epdOK || !asleep) return;
+  asleep = false;      // GxEPD2 resets the controller on the next write after hibernate()
+  needFull = true;
+  lastKey = "";
+}
+
+void displayNotice(const char* text, bool large) {
+  if (!beginScreen(String("N|") + text)) return;
+  drawHeader("");
+  epd.setFont(large ? &FreeSansBold12pt7b : &FreeSans9pt7b);
+  printCentered(text, 76);
+  push();
+}
+
+void displayMessage(const char* line1, const char* line2) {
+  if (!beginScreen(String("M|") + line1 + "|" + line2)) return;
+  drawHeader("");
+  epd.setFont(&FreeSansBold12pt7b);
+  printCentered(line1, 62);
+  epd.setFont(&FreeSans9pt7b);
+  printCentered(line2, 92);
+  push();
+}
+
+static const char* co2Level(int ppm) {   // same thresholds as the status LED
+  if (ppm < 800) return "Good";
+  if (ppm < 1000) return "Fair";
+  return "Ventilate";
+}
+
+static void linkFooter(const DashState& s, char* out, size_t n) {
+  switch (s.link) {
+    case LINK_NOT_REGISTERED: snprintf(out, n, "Not registered: %s", s.deviceId); break;
+    case LINK_CONNECTING:     snprintf(out, n, "Connecting to CobSci..."); break;
+    case LINK_NOT_LINKED:     snprintf(out, n, "Add it at cobsci.com with its claim code"); break;
+    case LINK_NOT_NAMED:      snprintf(out, n, "Name this room in the CobSci app"); break;
+    default:                  out[0] = '\0';
+  }
+}
+
+void displayDashboard(const DashState& s) {
+  char footer[64];
+  linkFooter(s, footer, sizeof(footer));
+  int co2 = (int)lroundf(s.co2);
+  char key[160];
+  snprintf(key, sizeof(key), "D|%d|%d|%d|%.1f|%d|%s|%s",
+           s.sensorOK, s.hasReading, co2, s.tempF, (int)lroundf(s.hum), s.name, footer);
+  if (!beginScreen(key)) return;
+
+  drawHeader(s.name);
+
+  if (!s.sensorOK || !s.hasReading) {
+    epd.setFont(&FreeSansBold12pt7b);
+    printCentered(!s.sensorOK ? "Sensor error" : "Warming up...", 66);
+    epd.setFont(&FreeSans9pt7b);
+    if (!s.sensorOK) printCentered("Check wiring", 92);
+  } else {
+    // Left: CO2
+    printSmall("CO2", 4, 27);
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%d", co2);
+    epd.setFont(&FreeSansBold24pt7b);
+    epd.setCursor(2, 72);
+    epd.print(buf);
+    int afterNum = epd.getCursorX();
+    epd.setFont(&FreeSans9pt7b);
+    epd.setCursor(afterNum + 3, 72);
+    epd.print("ppm");
+
+    // Level word; "Ventilate" in a black box so it stands out across the room
+    const char* lvl = co2Level(co2);
+    epd.setFont(&FreeSansBold12pt7b);
+    int lw = textWidth(lvl);
+    if (co2 >= 1000) {
+      epd.fillRoundRect(2, 77, lw + 10, 22, 3, GxEPD_BLACK);
+      epd.setTextColor(GxEPD_WHITE);
+    }
+    epd.setCursor(7, 95);
+    epd.print(lvl);
+    epd.setTextColor(GxEPD_BLACK);
+
+    // Right column: temperature and humidity
+    const int cx = 166;
+    epd.drawFastVLine(cx - 8, 26, 72, GxEPD_BLACK);
+    printSmall("TEMP", cx, 27);
+    epd.setFont(&FreeSansBold12pt7b);
+    snprintf(buf, sizeof(buf), "%.1f", s.tempF);
+    epd.setCursor(cx, 56);
+    epd.print(buf);
+    int dx = epd.getCursorX();
+    epd.drawCircle(dx + 4, 41, 3, GxEPD_BLACK);   // degree sign (not in the GFX fonts)
+    epd.setFont(&FreeSans9pt7b);
+    epd.setCursor(dx + 9, 56);
+    epd.print("F");
+
+    printSmall("HUMIDITY", cx, 64);
+    epd.setFont(&FreeSansBold12pt7b);
+    snprintf(buf, sizeof(buf), "%d%%", (int)lroundf(s.hum));
+    epd.setCursor(cx, 93);
+    epd.print(buf);
+  }
+
+  if (footer[0]) {
+    epd.drawFastHLine(0, 104, W, GxEPD_BLACK);
+    printSmall(footer, 4, 110);
+  }
+  push();
+}
+
+// ---- Setup portal: QR and join details on one screen ----
+static int qrX = 0, qrY = 0, qrBox = 0;
+
+static void drawQr(esp_qrcode_handle_t qr) {
+  int size = esp_qrcode_get_size(qr);
+  int scale = 3;
+  while (scale > 1 && size * scale > qrBox - 8) scale--;   // keep a 4 px quiet zone
+  int px = size * scale;
+  int ox = qrX + (qrBox - px) / 2;
+  int oy = qrY + (qrBox - px) / 2;
+  for (int y = 0; y < size; y++)
+    for (int x = 0; x < size; x++)
+      if (esp_qrcode_get_module(qr, x, y))
+        epd.fillRect(ox + x * scale, oy + y * scale, scale, scale, GxEPD_BLACK);
+}
+
+void displaySetup(bool qrPhase, const char* apName, const char* apPassword) {
+  (void)qrPhase;   // everything fits on one screen; no need to alternate (and re-flash) every 8 s
+  if (!beginScreen(String("S|") + apName + "|" + apPassword)) return;
+
+  // Standard WiFi QR format, understood by the iPhone and Android camera apps
+  char payload[80];
+  snprintf(payload, sizeof(payload), "WIFI:T:WPA;S:%s;P:%s;;", apName, apPassword);
+  qrX = 0; qrY = 14; qrBox = 96;
+  esp_qrcode_config_t cfg = { drawQr, 3, ESP_QRCODE_ECC_LOW };   // version 3 = 29x29 -> 87 px at 3x
+  esp_qrcode_generate(&cfg, payload);
+
+  const int tx = 102;
+  epd.setFont(&FreeSansBold12pt7b);
+  epd.setCursor(tx, 22);
+  epd.print("SETUP");
+  printSmall("Scan with your phone", tx, 32);
+  printSmall("camera, or join WiFi:", tx, 42);
+  printSmall(apName, tx, 56);
+  printSmall("Password:", tx, 70);
+  printSmall(apPassword, tx, 80);
+  printSmall("Then open", tx, 96);
+  printSmall("192.168.4.1", tx, 106);
+  push();
+}
+
+#endif  // DISPLAY_EPAPER

@@ -17,6 +17,12 @@ env:
 jobs:
   compile:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 1 = OLED (shipping), 2 = e-paper (experimental). See Dsp_v1_Cloud/display_config.h
+        display: [1, 2]
+    name: compile (DISPLAY_TYPE=${{ matrix.display }})
     steps:
       - uses: actions/checkout@v4
       - uses: arduino/setup-arduino-cli@v2
@@ -26,12 +32,21 @@ jobs:
           arduino-cli config add board_manager.additional_urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
           arduino-cli core update-index
           arduino-cli core install "$ESP32_CORE"
-          arduino-cli lib install "WiFiManager" "Adafruit SSD1306" "Adafruit GFX Library" "SparkFun SCD4x Arduino Library" "ArduinoJson"
+          arduino-cli lib install "WiFiManager" "Adafruit SSD1306" "Adafruit GFX Library" "SparkFun SCD4x Arduino Library" "ArduinoJson" "GxEPD2"
       - name: Compile
-        run: arduino-cli compile --fqbn "$FQBN" --warnings default --output-dir build "$SKETCH"
+        run: |
+          arduino-cli compile --fqbn "$FQBN" --warnings default --output-dir build \
+            --build-property "compiler.cpp.extra_flags=-DDISPLAY_TYPE=${{ matrix.display }}" "$SKETCH"
       - name: Size and factory image
         run: |
           ls -l build/*.bin
           APP=$(stat -c%s build/$SKETCH.ino.bin)
           head -c $((0x10000 + APP)) build/$SKETCH.ino.merged.bin > build/factory.bin
           cmp -n "$APP" -i 0x10000:0 build/factory.bin build/$SKETCH.ino.bin && echo "factory image OK ($(stat -c%s build/factory.bin) bytes)"
+      - name: Keep the e-paper test image (Actions run > Artifacts)
+        if: matrix.display == 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: epaper-test-factory-image
+          path: build/factory.bin
+          retention-days: 30

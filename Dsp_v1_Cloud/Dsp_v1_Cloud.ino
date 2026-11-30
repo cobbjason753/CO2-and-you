@@ -3,8 +3,7 @@
 #include <WebServer.h>
 #include <Wire.h>
 #include <LittleFS.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
+#include "display.h"         // screen: OLED or e-paper, chosen in display_config.h
 //#include <Adafruit_NeoPixel.h>
 #include "SparkFun_SCD4x_Arduino_Library.h"
 #include "time.h"
@@ -22,10 +21,9 @@
 
 // ---- Setup portal ----
 // Each device makes its own setup network, "CO2AndYou-XXXX" (last 4 hex digits of its MAC),
-// with a random password generated on first boot. The OLED shows a QR code that joins it.
+// with a random password generated on first boot. The screen shows a QR code that joins it.
 char apName[20];
 char apPassword[12];
-#include <qrcode.h>          // QR generator built into the ESP32 core (ESP-IDF)
 
 // The device's name now comes from the CobSci portal: the customer names the room there
 // and the server returns it with every upload. Kept in NVS so it shows straight after a reboot.
@@ -35,7 +33,6 @@ const int NAME_MAX_LEN = 40;
 char displayName[NAME_MAX_LEN + 1] = "";   // "" = not named yet
 bool claimed = false;                      // server says this device belongs to a house
 bool displayOn = true;                     // owner's "Screen & light" setting from the portal (NVS-backed)
-bool screenBlanked = false;                // OLED panel currently powered down
 char legacyLocation[33] = "";
 Preferences setupPrefs;
 
@@ -91,11 +88,6 @@ Preferences otaPrefs;
 Preferences prefs;
 time_t lastSentTs = 0;   // timestamp of the newest reading confirmed by the server
 //End jcobb changes
-
-#define SCREEN_WIDTH 128
-#define SCREEN_HEIGHT 64
-Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
-bool oledOK = false;
 
 #define LED_PIN 48
 #define NUM_LEDS 1
@@ -166,18 +158,12 @@ void setup() {
   //pixel.show();
   Serial.println("CP3: LED up");
 
-  oledOK = display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
-  Serial.println(oledOK ? "CP4: OLED found" : "CP4: OLED NOT found");
-
-  if (oledOK) {
-    display.clearDisplay();
-    display.setTextColor(SSD1306_WHITE);
-    display.setTextSize(2);
-    display.setCursor(0, 20);
-    display.println("Starting...");
-    display.display();
-  }
-  Serial.println("CP5: past OLED block");
+  displayBegin();
+  displayNotice("Starting...", true);
+  Serial.println("CP5: past display block");
+#if !ALLOW_OTA
+  Serial.println("NOTE: experimental display build, OTA installs disabled (see display_config.h)");
+#endif
 
   // The 16 MB release partition scheme names its data partition "ffat", not "spiffs"
   // (LittleFS's default), so try both. Without this, buffered readings don't survive a restart.
@@ -280,22 +266,6 @@ void loop() {
   delay(200);
 }
 
-// "Screen & light" off: power the OLED panel down (also avoids burn-in) until something
-// needs to be shown again. Setup screens and the button countdown wake it regardless.
-void screenSleep() {
-  if (!oledOK || screenBlanked) return;
-  display.clearDisplay();
-  display.display();
-  display.ssd1306_command(SSD1306_DISPLAYOFF);
-  screenBlanked = true;
-}
-
-void screenWake() {
-  if (!oledOK || !screenBlanked) return;
-  display.ssd1306_command(SSD1306_DISPLAYON);
-  screenBlanked = false;
-}
-
 const unsigned long SENSOR_TEST_MS = 12000;   // SCD4x gives its first measurement after ~5 s
 
 void sensorSelfTest() {
@@ -306,13 +276,7 @@ void sensorSelfTest() {
     Serial.println("SENSORTEST: fail (CO2 sensor not detected)");
     return;
   }
-  if (oledOK) {
-    display.clearDisplay();
-    display.setTextSize(1);
-    display.setCursor(0, 20);
-    display.println("Checking CO2 sensor");
-    display.display();
-  }
+  displayNotice("Checking CO2 sensor", false);
   unsigned long start = millis();
   while (millis() - start < SENSOR_TEST_MS) {
     if (mySensor.readMeasurement()) {
@@ -330,106 +294,28 @@ void sensorSelfTest() {
 }
 
 void updateDisplay() {
-  if (!oledOK) return;
+  if (!displayReady()) return;
   if (!displayOn) {
-    screenSleep();
-    return;
-  }
-  screenWake();
-
-  display.clearDisplay();
-  display.setTextSize(1);
-  display.setCursor(0, 0);
-
-  if (!sensorOK) {
-    display.println("Sensor error");
-    display.setCursor(0, 20);
-    display.println("Check wiring");
-    display.display();
+    displaySleep();
     return;
   }
 
-  if (displayMode == 3) {
-    if (lastEnrollCode == 404) {
-      display.println("Not registered");
-      display.setCursor(0, 20);
-      display.println("Contact support with");
-      display.println(DEVICE_ID);
-    } else if (!serverAnswered) {
-      // Until the server has replied once we don't know whether this unit is linked or named.
-      display.println("Connecting...");
-      display.setCursor(0, 20);
-      display.println("Sending first");
-      display.println("readings to");
-      display.println("CobSci");
-    } else if (!claimed) {
-      display.println("Not linked yet");
-      display.setCursor(0, 20);
-      display.println("Add it at cobsci.com");
-      display.println("with the claim code");
-      display.println("on its label");
-    } else {
-      display.println("Not named yet");
-      display.setCursor(0, 20);
-      display.println("Name this room in");
-      display.println("the CobSci app");
-    }
-    display.display();
-    return;
-  }
-
-  if (readingCount == 0) {
-    display.println("Warming up...");
-    display.display();
-    return;
-  }
-
+  DashState st;
+  st.sensorOK = sensorOK;
+  st.hasReading = readingCount > 0;
   int lastIdx = (writeIndex - 1 + MAX_READINGS) % MAX_READINGS;
-  float co2 = history[lastIdx].co2;
-  float tempF = celsiusToFahrenheit(history[lastIdx].temp);
-  float hum = history[lastIdx].hum;
-
-  String label;
-  String bigValue;
-  String unit;
-
-  if (displayMode == 0) {
-    label = "CO2";
-    bigValue = String((int)co2);
-    unit = "ppm";
-  } else if (displayMode == 1) {
-    label = "TEMP";
-    bigValue = String(tempF, 1);
-    unit = "F";
-  } else {
-    label = "HUMIDITY";
-    bigValue = String(hum, 1);
-    unit = "%";
-  }
-
-  display.print(label);
-  if (displayName[0]) {             // room name from the portal, right-aligned
-    int16_t nx, ny; uint16_t nw, nh;
-    String name = String(displayName).substring(0, 12);
-    display.getTextBounds(name, 0, 0, &nx, &ny, &nw, &nh);
-    display.setCursor(SCREEN_WIDTH - nw, 0);
-    display.print(name);
-  }
-  display.println();
-
-  display.setTextSize(4);
-  int16_t x1, y1;
-  uint16_t w, h;
-  display.getTextBounds(bigValue, 0, 0, &x1, &y1, &w, &h);
-  int xPos = (SCREEN_WIDTH - w) / 2;
-  display.setCursor(xPos, 22);
-  display.println(bigValue);
-
-  display.setTextSize(1);
-  display.setCursor(0, 56);
-  display.println(unit);
-
-  display.display();
+  st.co2 = st.hasReading ? history[lastIdx].co2 : 0;
+  st.tempF = st.hasReading ? celsiusToFahrenheit(history[lastIdx].temp) : 0;
+  st.hum = st.hasReading ? history[lastIdx].hum : 0;
+  st.name = displayName;
+  st.deviceId = DEVICE_ID;
+  st.mode = displayMode;
+  if (lastEnrollCode == 404)  st.link = LINK_NOT_REGISTERED;
+  else if (!serverAnswered)   st.link = LINK_CONNECTING;
+  else if (!claimed)          st.link = LINK_NOT_LINKED;
+  else if (!displayName[0])   st.link = LINK_NOT_NAMED;
+  else                        st.link = LINK_OK;
+  displayDashboard(st);
 }
 
 void updateLED() {
@@ -791,6 +677,12 @@ void otaRollback(const char* why) {
 // Downloads a build offered by the server into the spare app partition, checking its SHA-256
 // before switching to it. Forced versions may be older than the running one (a rollback).
 void otaInstall(int version, const char* url, const char* expectedSha) {
+#if !ALLOW_OTA
+  // Experimental build (see display_config.h): don't let the fleet release overwrite it.
+  static bool told = false;
+  if (!told) { Serial.printf("OTA: server offers v%d, ignored (OTA disabled in this build)\n", version); told = true; }
+  return;
+#endif
   if (otaTrial || WiFi.status() != WL_CONNECTED) return;
   if (version == FW_VERSION) return;
   if (version == otaPrefs.getInt("badVer", 0)) {
@@ -799,14 +691,7 @@ void otaInstall(int version, const char* url, const char* expectedSha) {
   }
   Serial.printf("OTA: running v%d, server offers v%d\n", FW_VERSION, version);
 
-  if (oledOK) {
-    screenWake();
-    display.clearDisplay();
-    display.setTextSize(2);
-    display.setCursor(0, 20);
-    display.println("Updating..");
-    display.display();
-  }
+  displayNotice("Updating..", true);
   saveHistoryToFlash();
 
   WiFiClientSecure client;
@@ -874,7 +759,7 @@ void otaInstall(int version, const char* url, const char* expectedSha) {
 
 // ================= Device setup: QR code, WiFi =================
 // First boot (or after holding BOOT for 5 s): the device opens its own setup network and
-// shows a QR code on the OLED. Scanning it with a phone camera joins that network, and the
+// shows a QR code on the screen. Scanning it with a phone camera joins that network, and the
 // phone pops up the setup page: pick home WiFi, Save. Naming happens in the portal.
 
 const char SETUP_HELP_HTML[] =
@@ -903,67 +788,9 @@ void loadSetupSettings() {
   if (l.length() && l != "unassigned") strlcpy(legacyLocation, l.c_str(), sizeof(legacyLocation));
 }
 
-// ---- OLED setup screens ----
-int qrOffsetX = 0, qrOffsetY = 0;
-
-void drawQrOnDisplay(esp_qrcode_handle_t qr) {
-  int size = esp_qrcode_get_size(qr);
-  int scale = (size * 2 <= 60) ? 2 : 1;
-  int px = size * scale;
-  // QR scanners expect dark modules on a light background with a margin, so draw a white panel
-  display.fillRect(qrOffsetX, qrOffsetY, 64, 64, SSD1306_WHITE);
-  int ox = qrOffsetX + (64 - px) / 2;
-  int oy = qrOffsetY + (64 - px) / 2;
-  for (int y = 0; y < size; y++)
-    for (int x = 0; x < size; x++)
-      if (esp_qrcode_get_module(qr, x, y))
-        display.fillRect(ox + x * scale, oy + y * scale, scale, scale, SSD1306_BLACK);
-}
-
-void showSetupQrScreen() {
-  if (!oledOK) return;
-  screenWake();
-  // Standard WiFi QR format, understood by the iPhone and Android camera apps
-  char payload[80];
-  snprintf(payload, sizeof(payload), "WIFI:T:WPA;S:%s;P:%s;;", apName, apPassword);
-
-  display.clearDisplay();
-  qrOffsetX = 0; qrOffsetY = 0;
-  esp_qrcode_config_t cfg = { drawQrOnDisplay, 3, ESP_QRCODE_ECC_LOW };   // version 3 = 29x29, fits at 2x
-  esp_qrcode_generate(&cfg, payload);
-
-  display.setTextColor(SSD1306_WHITE);
-  display.setTextSize(1);
-  display.setCursor(70, 4);  display.println("SETUP");
-  display.setCursor(70, 22); display.println("Scan with");
-  display.setCursor(70, 32); display.println("phone");
-  display.setCursor(70, 42); display.println("camera");
-  display.display();
-}
-
-void showSetupTextScreen() {
-  if (!oledOK) return;
-  screenWake();
-  display.clearDisplay();
-  display.setTextColor(SSD1306_WHITE);
-  display.setTextSize(1);
-  display.setCursor(0, 0);  display.println("No camera? Join WiFi:");
-  display.setCursor(0, 12); display.println(apName);
-  display.setCursor(0, 26); display.println("Password:");
-  display.setCursor(0, 36); display.println(apPassword);
-  display.setCursor(0, 52); display.println("Open 192.168.4.1");
-  display.display();
-}
-
+// ---- Setup screens (drawn by display_oled.cpp / display_epaper.cpp) ----
 void showMessage(const char* line1, const char* line2) {
-  if (!oledOK) return;
-  screenWake();
-  display.clearDisplay();
-  display.setTextColor(SSD1306_WHITE);
-  display.setTextSize(1);
-  display.setCursor(0, 16); display.println(line1);
-  display.setCursor(0, 32); display.println(line2);
-  display.display();
+  displayMessage(line1, line2);
 }
 
 // Connects to saved WiFi, or runs the setup portal until the customer finishes.
@@ -977,7 +804,7 @@ void connectWiFiWithSetupPortal() {
   wm.setMenu(menu);
   wm.addParameter(&paramHelp);
   wm.setBreakAfterConfig(true);        // close the portal after Save
-  wm.setConfigPortalBlocking(false);   // lets the OLED alternate screens while waiting
+  wm.setConfigPortalBlocking(false);   // lets the screen alternate screens while waiting
   if (otaTrial) wm.setConfigPortalTimeout(120);  // new build can't get online -> restart -> counts toward rollback
 
   bool connected;
@@ -1017,14 +844,14 @@ void connectWiFiWithSetupPortal() {
     if (millis() - lastSwap > 8000 || lastSwap == 0) {
       lastSwap = millis();
       qrShown = !qrShown;
-      if (qrShown) showSetupQrScreen(); else showSetupTextScreen();
+      displaySetup(qrShown, apName, apPassword);
     }
     delay(10);
   }
 }
 
 // Hold BOOT for 5 s while running to reopen setup (new WiFi).
-// Returns true while it is drawing on the OLED.
+// Returns true while it is drawing on the screen.
 bool checkSetupButton() {
   if (digitalRead(SETUP_BUTTON_PIN) != LOW) {
     setupButtonDownSince = 0;
