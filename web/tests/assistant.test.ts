@@ -127,6 +127,21 @@ describe('assistant tools', () => {
     expect(readings.co2_by_day[0].max_ppm).toBe(640)
   })
 
+  it('gives dew point and absolute humidity for a sensor', async () => {
+    const a = await customer()
+    const mine = await sensorIn(a.ctx.user.id, a.house.id, 'Bedroom')
+    await upload(mine, [[nowS() - 60, 700, 21, 58]]) // dew point ~12.5 °C / ~54.5 °F
+    const ctx = { ...a.ctx, conversationId: crypto.randomUUID() }
+    const dx = JSON.parse((await runTool('diagnose_sensor', { sensor: 'bedroom' }, ctx)).content)
+    expect(dx.last_reading.humidity_pct).toBe(58)
+    expect(dx.last_reading.dew_point).toMatch(/^5[45]\.\d°F$/)
+    expect(dx.last_reading.absolute_humidity_g_m3).toBeCloseTo(10.6, 0)
+    const r = JSON.parse((await runTool('recent_readings', { sensor: mine.id, hours: 6 }, ctx)).content)
+    expect(r.latest.dew_point).toBe(dx.last_reading.dew_point)
+    expect(r.humidity_by_day[0]).toMatchObject({ avg_humidity_pct: 58 })
+    expect(r.humidity_by_day[0].avg_dew_point).toMatch(/°F$/)
+  })
+
   it('rejects bad input and unknown IDs without throwing', async () => {
     const a = await customer()
     const ctx = { ...a.ctx, conversationId: crypto.randomUUID() }
