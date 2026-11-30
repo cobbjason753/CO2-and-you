@@ -38,13 +38,14 @@
 // ---- E-paper panel driver ----
 // 2.13" 250x122 panels have been made with several controllers. If the screen stays blank,
 // shows noise, or only part of it updates, try the next one (check the label on the back):
-//   GxEPD2_213_BN          SSD1680  - Waveshare V3, most current clones   (default)
-//   GxEPD2_213_GDEY0213B74 SSD1680  - Waveshare V4
+//   GxEPD2_213_GDEY0213B74 SSD1680  - Waveshare V4; ribbon cable marked "FPC-A002"  (default:
+//                                     matches the LAFVIN HAT; partial refresh fails with _BN)
+//   GxEPD2_213_BN          SSD1680  - Waveshare V3
 //   GxEPD2_213_B74         SSD1680  - GDEM0213B74
 //   GxEPD2_213_B73         SSD1675B - Waveshare V2
 //   GxEPD2_213_B72         SSD1675A - older V2
 #ifndef EPD_PANEL
-#define EPD_PANEL GxEPD2_213_BN
+#define EPD_PANEL GxEPD2_213_GDEY0213B74
 #endif
 
 // Partial refreshes are fast (~0.3 s) but leave faint ghosting; do a full refresh this often.
