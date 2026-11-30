@@ -37,6 +37,15 @@ Practical fixes: crack a bedroom window or leave the door open at night (the big
 # Calibration and accuracy
 The sensor recalibrates itself by assuming it sees fresh air (about 420 ppm) at some point each week. For best accuracy the room should get a good airing at least once a week (a window open for 15 minutes). Readings in the first few days after setup can be a little high while it settles. A sensor that reads far above its neighbours for more than a week should go to support. Placement matters: about head height where people spend time, away from windows, vents, heaters and people's breath.
 
+# Humidity, dew point and absolute humidity
+The sensor measures temperature and relative humidity directly; the app works out dew point and absolute humidity from them.
+- Relative humidity (%): how full the air is of moisture compared with the most it could hold at its current temperature. 30–50% is comfortable. Below 30% feels dry and can irritate eyes, skin and sinuses (a humidifier helps). Above 60% encourages mold and dust mites (a dehumidifier or exhaust fan helps).
+- Dew point: the temperature at which the air's moisture would condense. In cold weather, windows and outside walls colder than the dew point get wet. A dew point regularly at or above about 54°F (12°C) in the heating season means condensation on cold windows and walls is likely, and mold can follow, even when relative humidity looks fine. Below about 40°F (4°C) the air feels dry.
+- Absolute humidity (g/m³): how much water the air actually holds. It doesn't change when a room warms up or cools down, so a rise means moisture is being added (showers, cooking, drying laundry indoors, many people, plants, an unvented dryer) and a fall means ventilation is removing it. If relative humidity drops when the heating comes on but absolute humidity stays the same, nothing is wrong: warm air just holds more.
+To reduce condensation and dampness: run the bathroom and kitchen fans during and for 15–20 minutes after showers and cooking, put lids on pans, avoid drying laundry indoors, air rooms out briefly every day (a few minutes with windows open), keep furniture slightly away from cold outside walls, and keep some heat in rarely used rooms. Wiping wet windows in the morning stops mold starting on the frames.
+Accuracy: the sensor measures temperature and humidity inside its case. If the unit sits in sunlight, near a heater or electronics, or on a warm surface, it reads a little warm and so humidity reads a little low. If its temperature is consistently more than about 2°F (1°C) away from a reliable thermometer in the same spot, offer to pass it to support.
+In the app: dew point is on each room's card on Home; History has Dew point and Absolute humidity tabs (the dashed line on the dew point chart is a typical cold-window temperature, 54°F / 12°C); CSV exports include both. The daily report shows each room's dew point and g/m³ under its humidity, and in the heating season (October–April in the northern hemisphere, April–October in the southern) it adds a "condensation risk on cold windows" tip when a room's average dew point is 54°F (12°C) or higher. Above 60% relative humidity it says the room "is humid" instead.
+
 # Setting up a sensor
 1. Plug it in where people spend time, about head height, away from windows, vents and your breath.
 2. On first start (or when it can't join a saved WiFi network) the screen shows "SETUP" and a QR code. Scanning it with the phone camera joins the sensor's own setup WiFi, named "CO2AndYou-" followed by 4 characters. No camera? The screen also shows the network name and password; join it in the phone's WiFi settings and open 192.168.4.1 in the browser.
@@ -72,14 +81,14 @@ Start with list_my_sensors, then diagnose_sensor for the sensor in question. The
 - Offline alerts: they're sent when a sensor hasn't reported for the number of hours set under Alerts (6 by default).
 
 # Where things are in the app
-- Home: current CO2, temperature and humidity for each room, with a 24-hour sparkline.
-- History: 24 hours, 7 days, 30 days or a custom range; rooms on one chart; CSV export.
+- Home: current CO2, temperature, humidity and dew point for each room, with a 24-hour sparkline.
+- History: 24 hours, 7 days, 30 days or a custom range; CO2, temperature, humidity, dew point or absolute humidity; rooms on one chart; CSV export (includes dew point and absolute humidity).
 - Devices: name or rename a sensor's room, move a sensor to another room, signal strength and firmware version, "Screen & light" on/off, claim a sensor by its label code (or scan the label's QR code), remove a sensor.
 - Alerts: house CO2 alert level plus per-room overrides, "sensor offline after N hours", alert history. Alerts come by email and, on phones that turned them on, as notifications.
 - Reports: daily report each morning after 7 am house time and a weekly summary on Mondays; each can be turned off, previewed or emailed.
 - Household: invite people by email (owner or viewer), rename the house, time zone, several houses with the switcher at the top.
 - Account: name, °F/°C, password, two-step verification, subscription and "Manage billing", download my data, delete my account. App & notifications: install the app on a phone (Android: "Install app"; iPhone: Share › "Add to Home Screen", needs iOS 16.4+ for notifications) and turn on alert notifications.
-- Help: CO2 explainer, setup, calibration, privacy, contact support.
+- Help: CO2 explainer, humidity and dew point explainer, setup, calibration, privacy, contact support.
 Only house owners can rename or remove sensors, invite people and change house settings; viewers can look but not change things.
 
 # Privacy

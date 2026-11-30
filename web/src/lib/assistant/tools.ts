@@ -3,6 +3,7 @@
 // changes anything is escalate_to_support, which opens a support request (rate limited).
 
 import type Anthropic from '@anthropic-ai/sdk'
+import { dewPointC, absoluteHumidity } from '../humidity'
 import { z } from 'zod'
 import { q, one } from '../db'
 import { latestGeneralVersion } from '../firmware'
@@ -48,6 +49,23 @@ export type Diagnosis = {
 }
 
 /** A sensor that checked in this recently counts as online (it checks in at least every 5 min). */
+/** Latest reading with the derived values customers see in the app (dew point, absolute humidity). */
+function latestReading(
+  d: { last_reading_at: Date | null; last_co2: number | null; last_temp_c: number | null; last_humidity: number | null },
+  tz: string,
+  unit: 'F' | 'C',
+) {
+  const both = d.last_temp_c != null && d.last_humidity != null
+  return {
+    at: localTime(d.last_reading_at, tz),
+    co2_ppm: d.last_co2,
+    temperature: fmtTemp(d.last_temp_c, unit),
+    humidity_pct: d.last_humidity != null ? Math.round(d.last_humidity) : null,
+    dew_point: both ? fmtTemp(dewPointC(d.last_temp_c!, d.last_humidity!), unit) : null,
+    absolute_humidity_g_m3: both ? Math.round(absoluteHumidity(d.last_temp_c!, d.last_humidity!) * 10) / 10 : null,
+  }
+}
+
 export const ONLINE_WINDOW_MIN = 15
 /** Online but no CO2 reading for this long = the sensor inside has stopped measuring. */
 export const READING_STALE_MIN = 30
@@ -233,7 +251,7 @@ export const TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: 'recent_readings',
     description:
-      "Summary of one sensor's recent readings: latest values, CO2 minimum / average / maximum per day, and gaps where no readings arrived. Use for questions about high or odd readings, or to see when a sensor stopped reporting.",
+      "Summary of one sensor's recent readings: latest values (including dew point and absolute humidity), CO2 minimum / average / maximum per day, average temperature, humidity, dew point and absolute humidity per day, and gaps where no readings arrived. Use for questions about high or odd readings, dampness or condensation, or to see when a sensor stopped reporting.",
     input_schema: {
       type: 'object',
       properties: {
@@ -328,7 +346,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolCtx, now = 
         ...dx,
         last_check_in: localTime(d.last_seen_at, tz),
         last_reading: d.last_reading_at
-          ? { at: localTime(d.last_reading_at, tz), co2_ppm: d.last_co2, temperature: fmtTemp(d.last_temp_c, unit), humidity_pct: d.last_humidity != null ? Math.round(d.last_humidity) : null }
+          ? latestReading(d, tz, unit)
           : null,
       })
     }
@@ -340,8 +358,9 @@ export async function runTool(name: string, input: unknown, ctx: ToolCtx, now = 
       const hours = p.data.hours ?? 24
       const from = new Date(now.getTime() - hours * 3600_000)
       // Only readings recorded while the sensor was in this house.
-      const days = await q<{ day: string; n: number; min: number; avg: number; max: number }>(
-        `SELECT to_char(time AT TIME ZONE $4, 'Dy Mon DD') AS day, count(*)::int AS n, min(co2) AS min, round(avg(co2))::int AS avg, max(co2) AS max
+      const days = await q<{ day: string; n: number; min: number; avg: number; max: number; temp_c: number; hum: number }>(
+        `SELECT to_char(time AT TIME ZONE $4, 'Dy Mon DD') AS day, count(*)::int AS n, min(co2) AS min, round(avg(co2))::int AS avg, max(co2) AS max,
+                avg(temp_c)::float AS temp_c, avg(humidity)::float AS hum
            FROM readings WHERE device_id = $1 AND house_id = $2 AND time >= $3
           GROUP BY 1, date_trunc('day', time AT TIME ZONE $4) ORDER BY date_trunc('day', time AT TIME ZONE $4)`,
         [d.id, ctx.house.id, from, tz],
@@ -360,9 +379,16 @@ export async function runTool(name: string, input: unknown, ctx: ToolCtx, now = 
         readings_received: total,
         readings_expected: Math.round((hours * 60) / 5),
         latest: d.last_reading_at
-          ? { at: localTime(d.last_reading_at, tz), co2_ppm: d.last_co2, temperature: fmtTemp(d.last_temp_c, unit), humidity_pct: d.last_humidity != null ? Math.round(d.last_humidity) : null }
+          ? latestReading(d, tz, unit)
           : null,
         co2_by_day: days.map((x) => ({ day: x.day, readings: x.n, min_ppm: x.min, avg_ppm: x.avg, max_ppm: x.max })),
+        humidity_by_day: days.map((x) => ({
+          day: x.day,
+          avg_temperature: fmtTemp(x.temp_c, unit),
+          avg_humidity_pct: Math.round(x.hum),
+          avg_dew_point: fmtTemp(dewPointC(x.temp_c, x.hum), unit),
+          avg_absolute_humidity_g_m3: Math.round(absoluteHumidity(x.temp_c, x.hum) * 10) / 10,
+        })),
         longest_gaps: gaps.map((g) => ({ from: localTime(g.start, tz), to: localTime(g.end, tz), minutes: g.minutes })),
       })
     }
