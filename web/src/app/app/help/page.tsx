@@ -52,6 +52,26 @@ export default async function HelpPage() {
         </ul>
       </Card>
 
+      <Card title="Humidity, dew point and absolute humidity" className="scroll-mt-20">
+        <div id="humidity" />
+        <ul className="space-y-2 text-sm">
+          <li>
+            <b>Relative humidity (%)</b> is how full the air is of moisture compared with the most it could hold at its current temperature. 30–50% is
+            comfortable; below 30% feels dry, above 60% encourages mold and dust mites.
+          </li>
+          <li>
+            <b>Dew point</b> is the temperature at which the air&apos;s moisture would condense. In cold weather, windows and outside walls colder than the dew
+            point get wet. If a room&apos;s dew point is regularly above about 54°F (12°C) in winter, expect condensation and possibly mold, even when relative
+            humidity looks fine.
+          </li>
+          <li>
+            <b>Absolute humidity (g/m³)</b> is how much water the air actually holds. It doesn&apos;t change when a room warms up or cools down, so a rise means
+            moisture is being added (showers, cooking, drying laundry, many people) and a fall means ventilation is removing it.
+          </li>
+        </ul>
+        <p className="mt-2 text-sm text-muted">See them under History (Dew point and Absolute humidity), in each morning&apos;s report, and in CSV exports.</p>
+      </Card>
+
       <Card title="Setting up a sensor" className="scroll-mt-20">
         <div id="setup" />
         <ol className="list-decimal space-y-1 pl-5 text-sm">

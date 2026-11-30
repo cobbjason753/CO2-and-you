@@ -10,6 +10,7 @@ import crypto from 'node:crypto'
 import { q, one, type Db } from './db'
 import { env } from './env'
 import { cToF } from './units'
+import { dewPointC, absoluteHumidity, isHeatingSeason, COLD_SURFACE_DEW_C } from './humidity'
 import { sendRawEmail } from './email'
 
 // ---- thresholds (ppm). Outdoor air is roughly 420 ppm. Same as report.py. ----
@@ -81,6 +82,8 @@ export type RoomSummary = {
   priorAvg: number | null
   tempAvgC: number | null
   humAvg: number | null
+  dewAvgC: number | null
+  absAvg: number | null
   rating: Rating | null
 }
 
@@ -153,6 +156,8 @@ export function summarize(
       priorAvg: mean(prior.map((r) => r.co2)),
       tempAvgC: null,
       humAvg: null,
+      dewAvgC: null,
+      absAvg: null,
       rating: null,
     }
     if (!day.length) return s
@@ -172,6 +177,8 @@ export function summarize(
     s.worstHour = worst[0]
     s.tempAvgC = mean(day.map((r) => r.tempC))
     s.humAvg = mean(day.map((r) => r.hum))
+    s.dewAvgC = mean(day.map((r) => dewPointC(r.tempC, r.hum)))
+    s.absAvg = mean(day.map((r) => absoluteHumidity(r.tempC, r.hum)))
     s.rating = ratingFor(s.co2Avg)
     return s
   })
@@ -192,8 +199,10 @@ const n0 = (v: number) => Math.round(v).toLocaleString('en-US')
 export type Rec = { priority: number; headline: string; detail: string }
 
 /** Same rules and wording as report.py's recommendations(). Lower priority = more important. */
-export function recommendations(rooms: RoomSummary[], devices: DeviceInfo[], tz: string, now: number): Rec[] {
+export function recommendations(rooms: RoomSummary[], devices: DeviceInfo[], tz: string, now: number, unit: 'F' | 'C' = 'F'): Rec[] {
   const recs: Rec[] = []
+  const heating = isHeatingSeason(tz, new Date(now))
+  const tempTxt = (c: number) => (unit === 'F' ? `${cToF(c).toFixed(0)}°F` : `${c.toFixed(0)}°C`)
   for (const r of rooms) {
     const name = r.label
     if (!r.online && isCurrent(r, devices)) {
@@ -255,6 +264,14 @@ export function recommendations(rooms: RoomSummary[], devices: DeviceInfo[], tz:
         priority: 5,
         headline: `${name} is humid`,
         detail: `Humidity averaged ${r.humAvg.toFixed(0)}%. Staying above ${HUMIDITY_HIGH}% encourages mold and dust mites; a dehumidifier or exhaust fan can bring it down.`,
+      })
+    } else if (heating && r.dewAvgC != null && r.dewAvgC >= COLD_SURFACE_DEW_C) {
+      // Relative humidity can look fine in a warm room while the air still holds enough water to
+      // condense on cold windows and outside walls. The dew point shows that directly.
+      recs.push({
+        priority: 5,
+        headline: `${name}: condensation risk on cold windows`,
+        detail: `The dew point averaged ${tempTxt(r.dewAvgC)} (${r.absAvg!.toFixed(1)} g of water per m³). In cold weather, windows and outside walls colder than that get wet, which can lead to mold. Run the bathroom and kitchen fans during and after showers and cooking, avoid drying laundry indoors, and air the room out briefly each day.`,
       })
     }
   }
@@ -332,7 +349,11 @@ export function buildReport(
           <td style="${td};text-align:right;color:${INK};white-space:nowrap">${num(r.co2Avg)}<br><span style="color:${INK_2};font-size:12px">peak ${num(r.co2Max)}</span></td>
           <td style="${td};text-align:right;color:${INK};white-space:nowrap">${num(r.hoursOver1000, (x) => x.toFixed(1), ' h')}</td>
           <td style="${td};text-align:right;color:${INK};white-space:nowrap">${num(temp(r.tempAvgC), (x) => x.toFixed(0), `&deg;${unit}`)}</td>
-          <td style="${td};text-align:right;color:${INK};white-space:nowrap">${num(r.humAvg, (x) => x.toFixed(0), '%')}</td>
+          <td style="${td};text-align:right;color:${INK};white-space:nowrap">${num(r.humAvg, (x) => x.toFixed(0), '%')}${
+            r.dewAvgC != null
+              ? `<br><span style="color:${INK_2};font-size:12px">dew ${num(temp(r.dewAvgC), (x) => x.toFixed(0), `&deg;${unit}`)} &middot; ${num(r.absAvg, (x) => x.toFixed(1), ' g/m&sup3;')}</span>`
+              : ''
+          }</td>
         </tr>`
     })
     .join('')
@@ -385,6 +406,7 @@ export function buildReport(
   <tr><td style="padding:12px 20px 24px 20px;color:${MUTED};font-size:12px;line-height:1.5">
     Ratings use each room's 24-hour average CO2: Good under ${CO2_GOOD}, Fair ${CO2_GOOD}&ndash;${n0(CO2_FAIR)},
     Poor ${n0(CO2_FAIR)}&ndash;${n0(CO2_POOR)}, Very poor above ${n0(CO2_POOR)} ppm. Outdoor air is about 420 ppm.
+    Dew point: windows and walls colder than this get wet. g/m&sup3;: how much water the air actually holds.
     Turn this email off in the CobSci app under Reports.
   </td></tr>
 </table>
@@ -398,10 +420,10 @@ export function buildReport(
     'What to do:',
     ...recs.map((x) => `- ${x.headline}: ${x.detail}`),
     '',
-    'By room (avg CO2 / peak / hours over 1,000 / temp / humidity):',
+    'By room (avg CO2 / peak / hours over 1,000 / temp / humidity / dew point / absolute humidity):',
     ...rooms.map((r) => {
       const t = temp(r.tempAvgC)
-      return `- ${r.label}: ${r.online ? '' : r.connected ? 'NO READINGS ' : 'OFFLINE '}${r.co2Avg == null ? '-' : n0(r.co2Avg)} / ${r.co2Max == null ? '-' : n0(r.co2Max)} ppm / ${r.hoursOver1000.toFixed(1)} h / ${t == null ? '-' : t.toFixed(0) + unit} / ${r.humAvg == null ? '-' : r.humAvg.toFixed(0) + '%'}`
+      return `- ${r.label}: ${r.online ? '' : r.connected ? 'NO READINGS ' : 'OFFLINE '}${r.co2Avg == null ? '-' : n0(r.co2Avg)} / ${r.co2Max == null ? '-' : n0(r.co2Max)} ppm / ${r.hoursOver1000.toFixed(1)} h / ${t == null ? '-' : t.toFixed(0) + unit} / ${r.humAvg == null ? '-' : r.humAvg.toFixed(0) + '%'} / ${r.dewAvgC == null ? '-' : (temp(r.dewAvgC) as number).toFixed(0) + unit} / ${r.absAvg == null ? '-' : r.absAvg.toFixed(1) + ' g/m3'}`
     }),
     '',
     `Open the CobSci app: ${env.appUrl()}/app/history`,
@@ -414,7 +436,7 @@ export async function houseReport(houseId: string, now: Date, unit: 'F' | 'C', c
   const t = Math.floor(now.getTime() / 60_000) * 60_000
   const { house, readings, devices, roomNames } = await loadHouse(houseId, new Date(t), c)
   const rooms = summarize(readings, devices, roomNames, t, house.timezone)
-  const recs = recommendations(rooms, devices, house.timezone, t)
+  const recs = recommendations(rooms, devices, house.timezone, t, unit)
   const hasDay = readings.some((r) => r.t >= t - 24 * 3600_000)
   return buildReport(house, rooms, recs, t, unit, hasDay ? chartUrl(house.id, t) : null)
 }

@@ -7,6 +7,7 @@ import { co2Band, fmtTemp, timeAgo, isOnline, hasFreshReading } from '@/lib/unit
 import { Card, BandBadge, Badge, Empty, Notice, LinkButton, Field, Input, Select, bandText, cx } from '@/components/ui'
 import { ActionForm } from '@/components/forms'
 import { Sparkline } from '@/components/portal/sparkline'
+import { dewPointC } from '@/lib/humidity'
 import { InstallBanner } from '@/components/portal/app-setup'
 import { nameDevice, chooseOrderHouse } from './actions'
 
@@ -171,6 +172,9 @@ export default async function Dashboard() {
               <div className="mt-1 flex gap-4 text-sm text-muted tabular">
                 <span>{fmtTemp(d.last_temp_c, user.temp_unit)}</span>
                 <span>{d.last_humidity != null ? `${d.last_humidity.toFixed(0)}% humidity` : '—'}</span>
+                {d.last_temp_c != null && d.last_humidity != null && (
+                  <span title="Dew point: windows and walls colder than this get wet">dew point {fmtTemp(dewPointC(d.last_temp_c, d.last_humidity), user.temp_unit).replace('.0', '').replace(/\.\d/, '')}</span>
+                )}
               </div>
               <div className="mt-3">
                 <Sparkline points={spark.get(d.room_id ?? `device:${d.id}`) ?? []} />

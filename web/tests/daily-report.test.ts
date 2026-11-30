@@ -101,3 +101,35 @@ describe('daily report (report.py format)', () => {
     expect((await q(`SELECT 1 FROM email_outbox WHERE kind = 'daily_report' AND to_email = 'daily1@example.com'`)).length).toBe(2)
   })
 })
+
+describe('dew point and absolute humidity in the report', () => {
+  const series = (tempC: number, hum: number, end: number): Reading[] => {
+    const out: Reading[] = []
+    for (let t = end - 2 * 86400_000; t <= end; t += 5 * 60_000) out.push({ t, device: 'esp32-D00000000001', room: 'r1', co2: 600, tempC, hum })
+    return out
+  }
+  const devs = (end: number) => [{ id: 'esp32-D00000000001', room_id: 'r1', last_seen_at: new Date(end), last_reading_at: new Date(end) }]
+  const names = new Map([['r1', 'Bedroom']])
+
+  it('warns about condensation in winter when the dew point is high but RH looks fine', () => {
+    const s = summarize(series(21, 58, NOW), devs(NOW), names, NOW, TZ) // dew point ~12.5 °C
+    expect(s[0].dewAvgC).toBeCloseTo(12.5, 0)
+    expect(s[0].absAvg).toBeCloseTo(10.6, 0)
+    const recs = recommendations(s, devs(NOW), TZ, NOW, 'F')
+    const r = recs.find((x) => x.headline === 'Bedroom: condensation risk on cold windows')!
+    expect(r.detail).toMatch(/dew point averaged 5[45]°F/)
+    expect(recs.map((x) => x.headline)).not.toContain('Bedroom is humid')
+    const rep = buildReport({ id: 'H', name: 'Home', timezone: TZ }, s, recs, NOW, 'F', null)
+    expect(rep.html).toMatch(/dew 5[45]&deg;F &middot; 10\.\d g\/m&sup3;/)
+  })
+
+  it('stays quiet in summer, and leaves very humid rooms to the existing humid warning', () => {
+    const JULY = Date.UTC(2026, 6, 20, 15, 0)
+    const summer = summarize(series(21, 58, JULY), devs(JULY), names, JULY, TZ)
+    expect(recommendations(summer, devs(JULY), TZ, JULY).some((x) => x.headline.includes('condensation'))).toBe(false)
+    const humid = summarize(series(21, 70, NOW), devs(NOW), names, NOW, TZ)
+    const heads = recommendations(humid, devs(NOW), TZ, NOW).map((x) => x.headline)
+    expect(heads).toContain('Bedroom is humid')
+    expect(heads.some((h) => h.includes('condensation'))).toBe(false)
+  })
+})
