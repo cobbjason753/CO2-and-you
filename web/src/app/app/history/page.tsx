@@ -3,6 +3,7 @@ import { requireHouse } from '@/lib/houses'
 import { houseSeries } from '@/lib/readings'
 import { resolveRange, ymdIn } from '@/lib/time'
 import { cToF } from '@/lib/units'
+import { dewPointC, absoluteHumidity, COLD_SURFACE_DEW_C } from '@/lib/humidity'
 import { Card, PageHeader, Empty, Input, buttonClass, cx } from '@/components/ui'
 import { HistoryChart, type ChartSeries } from '@/components/portal/history-chart'
 
@@ -10,7 +11,12 @@ export const metadata = { title: 'History' }
 
 type SP = { range?: string; from?: string; to?: string; metric?: string; rooms?: string | string[] }
 
-const METRICS = { co2: 'CO2', temp: 'Temperature', humidity: 'Humidity' } as const
+const METRICS = { co2: 'CO2', temp: 'Temperature', humidity: 'Humidity', dew: 'Dew point', abs: 'Absolute humidity' } as const
+
+const METRIC_NOTES: Partial<Record<keyof typeof METRICS, string>> = {
+  dew: 'The temperature at which moisture in the air would condense. In cold weather, windows and outside walls colder than this get wet, which can lead to mold. The dashed line is a typical cold-window temperature.',
+  abs: 'How much water the air actually holds, in grams per cubic metre. Unlike relative humidity it doesn\u2019t change when a room warms up or cools down, so it shows whether moisture is really being added (showers, cooking, drying laundry) or removed (ventilation).',
+}
 
 export default async function HistoryPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams
@@ -21,10 +27,21 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
   const picked = sp.rooms ? new Set([sp.rooms].flat()) : null
   const shown = series.filter((s) => !picked || picked.has(s.key))
 
-  const unit = metric === 'co2' ? 'ppm' : metric === 'humidity' ? '%' : `°${user.temp_unit}`
+  const tempOut = (c: number) => (user.temp_unit === 'F' ? cToF(c) : c)
+  const unit = metric === 'co2' ? 'ppm' : metric === 'humidity' ? '%' : metric === 'abs' ? 'g/m³' : `°${user.temp_unit}`
+  const valueOf = (p: { co2: number; temp_c: number; humidity: number }) =>
+    metric === 'co2'
+      ? p.co2
+      : metric === 'humidity'
+        ? p.humidity
+        : metric === 'dew'
+          ? tempOut(dewPointC(p.temp_c, p.humidity))
+          : metric === 'abs'
+            ? absoluteHumidity(p.temp_c, p.humidity)
+            : tempOut(p.temp_c)
   const chart: ChartSeries[] = shown.map((s) => ({
     name: s.name,
-    points: s.points.map((p) => [p.t, metric === 'co2' ? p.co2 : metric === 'humidity' ? p.humidity : user.temp_unit === 'F' ? cToF(p.temp_c) : p.temp_c]),
+    points: s.points.map((p) => [p.t, valueOf(p)]),
   }))
 
   const stats = shown.map((s) => {
@@ -77,9 +94,9 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
         </details>
       </div>
 
-      <div className="flex gap-1 rounded-xl border border-line bg-surface p-1 text-sm" role="tablist">
+      <div className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1 text-sm" role="tablist">
         {Object.entries(METRICS).map(([k, label]) => (
-          <Link key={k} href={qs({ metric: k })} role="tab" aria-selected={metric === k} className={cx('flex-1 rounded-lg px-3 py-2 text-center font-medium', metric === k ? 'bg-brand-soft text-brand' : 'text-muted')}>
+          <Link key={k} href={qs({ metric: k })} role="tab" aria-selected={metric === k} className={cx('flex-1 whitespace-nowrap rounded-lg px-3 py-2 text-center font-medium', metric === k ? 'bg-brand-soft text-brand' : 'text-muted')}>
             {label}
           </Link>
         ))}
@@ -89,7 +106,13 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
         <Empty title="No readings in this period">Sensors upload every 5 minutes once they&apos;re on WiFi.</Empty>
       ) : (
         <Card>
-          <HistoryChart series={chart} unit={unit} tz={house.timezone} refLine={metric === 'co2' ? 1000 : undefined} />
+          <HistoryChart
+            series={chart}
+            unit={unit}
+            tz={house.timezone}
+            refLine={metric === 'co2' ? 1000 : metric === 'dew' ? Math.round(tempOut(COLD_SURFACE_DEW_C)) : undefined}
+          />
+          {METRIC_NOTES[metric] && <p className="mt-2 text-xs text-muted">{METRIC_NOTES[metric]}</p>}
           <form className="mt-4 border-t border-line pt-3">
             <input type="hidden" name="range" value={range} />
             <input type="hidden" name="metric" value={metric} />
