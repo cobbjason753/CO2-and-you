@@ -7,8 +7,9 @@ import { hashPassword, verifyPassword, randomToken, sha256 } from '@/lib/crypto'
 import { rateLimit } from '@/lib/ratelimit'
 import { sendEmail } from '@/lib/email'
 import { env } from '@/lib/env'
-import { str, type FormState } from '@/lib/action'
+import { str, UserError, type FormState } from '@/lib/action'
 import { audit } from '@/lib/audit'
+import { applyEmailChange } from '@/lib/email-change'
 
 const MIN_PW = 10
 const safeNext = (n: string) => (n.startsWith('/') && !n.startsWith('//') ? n : '')
@@ -131,6 +132,21 @@ export async function acceptInvite(_: FormState, d: FormData): Promise<FormState
   await createSession(userId, !existing?.totp_enabled)
   await q('UPDATE sessions SET current_house_id = $2 WHERE user_id = $1', [userId, t.data.house_id])
   redirect(existing?.totp_enabled ? '/login/2fa' : '/app')
+}
+
+/** Step 2 of an email change: the link sent to the new address. */
+export async function confirmEmailChange(_: FormState, d: FormData): Promise<FormState> {
+  const t = await validToken(str(d, 'token'), ['change_email'])
+  if (!t?.user_id || !t.email) return { error: 'This link has expired or was already used. Request the change again from your Account page.' }
+  try {
+    const u = await one<{ id: string; email: string }>('SELECT id, email FROM users WHERE id = $1', [t.user_id])
+    if (!u) return { error: 'This account no longer exists.' }
+    await applyEmailChange(u.id, t.email, u, { via: 'customer', ip: await clientIp(), tokenHash: t.id_hash })
+  } catch (e) {
+    if (e instanceof UserError) return { error: e.message }
+    throw e
+  }
+  return { ok: `Done. Your CobSci email is now ${t.email}. Use it next time you sign in.` }
 }
 
 export async function logout() {

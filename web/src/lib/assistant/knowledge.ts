@@ -87,7 +87,7 @@ Start with list_my_sensors, then diagnose_sensor for the sensor in question. The
 - Alerts: house CO2 alert level plus per-room overrides, "sensor offline after N hours", alert history. Alerts come by email and, on phones that turned them on, as notifications.
 - Reports: daily report each morning after 7 am house time and a weekly summary on Mondays; each can be turned off, previewed or emailed.
 - Household: invite people by email (owner or viewer), rename the house, time zone, several houses with the switcher at the top.
-- Account: name, °F/°C, password, two-step verification, subscription and "Manage billing", download my data, delete my account. App & notifications: install the app on a phone (Android: "Install app"; iPhone: Share › "Add to Home Screen", needs iOS 16.4+ for notifications) and turn on alert notifications.
+- Account: name, °F/°C, change sign-in email (a confirmation link goes to the new address; nothing changes until it is clicked), password, two-step verification, subscription and "Manage billing", download my data, delete my account. App & notifications: install the app on a phone (Android: "Install app"; iPhone: Share › "Add to Home Screen", needs iOS 16.4+ for notifications) and turn on alert notifications.
 - Help: CO2 explainer, humidity and dew point explainer, setup, calibration, privacy, contact support.
 Only house owners can rename or remove sensors, invite people and change house settings; viewers can look but not change things.
 

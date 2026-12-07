@@ -14,6 +14,7 @@ import { sendEmail } from '@/lib/email'
 import { env } from '@/lib/env'
 import { registerFlashed, type FlashInput, type FlashResult } from '@/lib/flash-register'
 import { run, str, int, UserError, type FormState } from '@/lib/action'
+import { applyEmailChange, normalizeEmail } from '@/lib/email-change'
 
 async function staff() {
   const { user } = await requireStaff()
@@ -248,6 +249,24 @@ export async function resendWelcome(_: FormState, d: FormData): Promise<FormStat
     ], 'support_link')
     await audit(actor, 'user.send_password_link', { type: 'user', id: u.id }, {}, ip)
     return `Link sent to ${u.email}.`
+  }, '/admin/customers')
+}
+
+/** Support changes a customer's sign-in email after checking who they are. Both addresses are told. */
+export async function changeUserEmail(_: FormState, d: FormData): Promise<FormState> {
+  return run(async () => {
+    const { actor, ip, user } = await staff()
+    const u = await one<{ id: string; email: string; role: string }>('SELECT id, email, role FROM users WHERE id = $1', [str(d, 'user')])
+    if (!u) throw new UserError('Unknown user')
+    if (u.role !== 'customer' && user.role !== 'admin') throw new UserError("Only admins can change a staff account's email.")
+    const email = normalizeEmail(str(d, 'email'))
+    const old = await applyEmailChange(u.id, email, actor, { via: 'staff', ip })
+    await sendEmail(email, 'Your CobSci email address was changed', 'Email address changed', [
+      { p: `Our support team changed the email for your CobSci account from ${old} to this address. From now on, sign in with ${email}.` },
+      { button: { label: 'Sign in', url: `${env.appUrl()}/login` } },
+      { small: "If you didn't ask for this, reply to this email right away." },
+    ], 'email_changed')
+    return `Email changed from ${old} to ${email}. Both addresses were notified.`
   }, '/admin/customers')
 }
 

@@ -2,9 +2,9 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { q, one } from '@/lib/db'
 import { timeAgo, isOnline } from '@/lib/units'
-import { Card, PageHeader, Table, Badge } from '@/components/ui'
+import { Card, PageHeader, Table, Badge, Field, Input } from '@/components/ui'
 import { ActionForm } from '@/components/forms'
-import { resendWelcome } from '../../actions'
+import { resendWelcome, changeUserEmail } from '../../actions'
 
 export const metadata = { title: 'Customer' }
 
@@ -39,6 +39,19 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
           </ActionForm>
         }
       />
+      <Card title="Change email">
+        <p className="mb-3 text-sm text-muted">
+          Only after confirming who you&apos;re talking to. The change is immediate; we email both the old and new address. Customers can also do this themselves from Account.
+        </p>
+        <ActionForm action={changeUserEmail} submit="Change email" inline size="sm" resetOnOk confirm={`Change the sign-in email for ${u.email}?`}>
+          <input type="hidden" name="user" value={u.id} />
+          <div className="min-w-0 flex-1">
+            <Field label="New email address">
+              <Input name="email" type="email" maxLength={254} required />
+            </Field>
+          </div>
+        </ActionForm>
+      </Card>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Houses">
           {houses.map((h) => (

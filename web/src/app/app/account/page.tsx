@@ -5,7 +5,7 @@ import { Card, PageHeader, Field, Input, Select, Badge, Notice, LinkButton, butt
 import { ActionForm } from '@/components/forms'
 import { AppSetup } from '@/components/portal/app-setup'
 import { vapidPublicKey } from '@/lib/push'
-import { saveProfile, changePassword, openBilling, deleteAccount, enablePush, disablePush, testPush } from '../actions'
+import { saveProfile, changePassword, requestEmailChange, openBilling, deleteAccount, enablePush, disablePush, testPush } from '../actions'
 
 export const metadata = { title: 'Account' }
 
@@ -32,7 +32,23 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
               </Select>
             </Field>
           </div>
-          <p className="text-xs text-muted">To change your email address, contact support.</p>
+        </ActionForm>
+      </Card>
+
+      <Card title="Email address">
+        <p className="mb-3 text-sm text-muted">
+          You sign in with <b className="text-ink">{user.email}</b>. To change it, we&apos;ll send a confirmation link to the new address.
+        </p>
+        <ActionForm action={requestEmailChange} submit="Send confirmation link" resetOnOk>
+          <input type="email" name="username" value={user.email} autoComplete="username" readOnly hidden />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="New email address">
+              <Input name="email" type="email" autoComplete="email" maxLength={254} required />
+            </Field>
+            <Field label="Current password">
+              <Input name="current" type="password" autoComplete="current-password" required />
+            </Field>
+          </div>
         </ActionForm>
       </Card>
 

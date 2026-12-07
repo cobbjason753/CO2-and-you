@@ -19,6 +19,7 @@ import { saveSubscription, removeSubscription, pushToUsers, pushEnabled, type Su
 import { env } from '@/lib/env'
 import { run, str, int, UserError, type FormState } from '@/lib/action'
 import { createSupportRequest, SupportRateLimited } from '@/lib/support'
+import { assertEmailAvailable, normalizeEmail } from '@/lib/email-change'
 
 // ---------- house switching ----------
 export async function switchHouse(d: FormData) {
@@ -291,6 +292,32 @@ export async function changePassword(_: FormState, d: FormData): Promise<FormSta
     await q('UPDATE users SET password_hash = $2 WHERE id = $1', [user.id, await hashPassword(pw)])
     await q('DELETE FROM sessions WHERE user_id = $1 AND id_hash <> $2', [user.id, session.id_hash])
     return 'Password changed. Other devices were signed out.'
+  })
+}
+
+/** Step 1 of an email change: confirm the password, then send a link to the new address. */
+export async function requestEmailChange(_: FormState, d: FormData): Promise<FormState> {
+  return run(async () => {
+    const { user } = await requireUser()
+    if (!(await rateLimit(`email-change:${user.id}`, 5, 3600))) throw new UserError('Too many attempts. Try again later.')
+    if (!(await verifyPassword(String(d.get('current') ?? ''), user.password_hash))) throw new UserError('Current password is wrong.')
+    const email = normalizeEmail(str(d, 'email'))
+    await assertEmailAvailable(user.id, email)
+    const raw = randomToken(32)
+    await tx(async (c) => {
+      await q(`UPDATE tokens SET used_at = now() WHERE user_id = $1 AND kind = 'change_email' AND used_at IS NULL`, [user.id], c)
+      await q(`INSERT INTO tokens (id_hash, kind, user_id, email, expires_at) VALUES ($1,'change_email',$2,$3, now() + interval '24 hours')`, [sha256(raw), user.id, email], c)
+    })
+    await sendEmail(email, 'Confirm your new CobSci email address', 'Confirm your new email', [
+      { p: `Someone (hopefully you) asked to change the email for a CobSci account from ${user.email} to this address. This link works for 24 hours.` },
+      { button: { label: 'Confirm new email', url: `${env.appUrl()}/confirm-email/${raw}` } },
+      { small: "If you didn't ask for this, you can ignore this email and nothing will change." },
+    ], 'change_email')
+    await sendEmail(user.email, 'Email change requested for your CobSci account', 'Email change requested', [
+      { p: `Someone asked to change your CobSci sign-in email to ${email}. Nothing changes until the link sent to that address is clicked.` },
+      { small: "If this wasn't you, change your password now and contact support." },
+    ], 'change_email_notice')
+    return `Check ${email} for a confirmation link. Your email stays the same until you click it.`
   })
 }
 
