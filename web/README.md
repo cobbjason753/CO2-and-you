@@ -107,6 +107,18 @@ Tests: `npm test` (backend logic against a `cobsci_test` database) and
    Give each Stripe Product a metadata key `devices` (sensors per unit: 1, 3, or 0 for a power supply).
    Turn on the Stripe customer portal so "Manage billing" works.
 
+## Outdoor weather and air quality
+
+History shows the outside temperature and dew point (National Weather Service, no key needed) on the Temperature and
+Dew point charts, and an **Outdoor AQI** tab (EPA AirNow). Home shows the current outside temperature and AQI.
+
+- **AQI** needs `AIRNOW_API_KEY` in Vercel (free key from docs.airnowapi.org). Without it, only weather shows.
+- **Location**: each house's 5-digit ZIP code, taken from its order's shipping address or set by the owner under
+  Settings › Location. ZIP centres come from the Census ZCTA gazetteer in `src/lib/data/zip-centroids.json`.
+- Data is cached hourly per ZIP in `outdoor_readings` (`src/lib/outdoor.ts`), refreshed when someone opens History or
+  Home (at most every 30 min) and by the cron. NWS only keeps 7 days, so outdoor history starts when a ZIP is first
+  used and builds up from there. Run `npm run migrate` for the new tables.
+
 ## Help assistant
 
 Turn it on by setting `ANTHROPIC_API_KEY` in Vercel (key from console.anthropic.com), then redeploy. Optional

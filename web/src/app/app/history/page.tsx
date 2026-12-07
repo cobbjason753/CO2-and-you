@@ -6,15 +6,18 @@ import { cToF } from '@/lib/units'
 import { dewPointC, absoluteHumidity, COLD_SURFACE_DEW_C } from '@/lib/humidity'
 import { Card, PageHeader, Empty, Input, buttonClass, cx } from '@/components/ui'
 import { HistoryChart, type ChartSeries } from '@/components/portal/history-chart'
+import { houseZip, refreshOutdoorWithin, outdoorSeries, AQI_BANDS } from '@/lib/outdoor'
+import { env } from '@/lib/env'
 
 export const metadata = { title: 'History' }
 
 type SP = { range?: string; from?: string; to?: string; metric?: string; rooms?: string | string[] }
 
-const METRICS = { co2: 'CO2', temp: 'Temperature', humidity: 'Humidity', dew: 'Dew point', abs: 'Absolute humidity' } as const
+const METRICS = { co2: 'CO2', temp: 'Temperature', humidity: 'Humidity', dew: 'Dew point', abs: 'Absolute humidity', aqi: 'Outdoor AQI' } as const
 
 const METRIC_NOTES: Partial<Record<keyof typeof METRICS, string>> = {
   dew: 'The temperature at which moisture in the air would condense. In cold weather, windows and outside walls colder than this get wet, which can lead to mold. The dashed line is a typical cold-window temperature.',
+  aqi: 'The US Air Quality Index from EPA AirNow monitors near your ZIP code: the higher of fine particles (PM2.5) and ozone. Under 50 is good; over 100 (the red dashed line, when the chart reaches it) is unhealthy for sensitive groups. When it\u2019s high, airing out a room trades better CO2 for worse particles, so close windows and run a filter if you have one.',
   abs: 'How much water the air actually holds, in grams per cubic metre. Unlike relative humidity it doesn\u2019t change when a room warms up or cools down, so it shows whether moisture is really being added (showers, cooking, drying laundry) or removed (ventilation).',
 }
 
@@ -24,11 +27,15 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
   const { range, from, to } = resolveRange(sp, house.timezone)
   const metric = (sp.metric && sp.metric in METRICS ? sp.metric : 'co2') as keyof typeof METRICS
   const { series, bucket } = await houseSeries(house.id, from, to)
+  const zip = await houseZip(house.id)
+  const wantsOutside = metric === 'temp' || metric === 'dew' || metric === 'aqi'
+  if (zip && wantsOutside && to.getTime() > Date.now() - 8 * 86400_000) await refreshOutdoorWithin(zip, 4000)
+  const outside = zip && wantsOutside ? await outdoorSeries(zip, from, to) : []
   const picked = sp.rooms ? new Set([sp.rooms].flat()) : null
   const shown = series.filter((s) => !picked || picked.has(s.key))
 
   const tempOut = (c: number) => (user.temp_unit === 'F' ? cToF(c) : c)
-  const unit = metric === 'co2' ? 'ppm' : metric === 'humidity' ? '%' : metric === 'abs' ? 'g/m³' : `°${user.temp_unit}`
+  const unit = metric === 'aqi' ? 'AQI' : metric === 'co2' ? 'ppm' : metric === 'humidity' ? '%' : metric === 'abs' ? 'g/m³' : `°${user.temp_unit}`
   const valueOf = (p: { co2: number; temp_c: number; humidity: number }) =>
     metric === 'co2'
       ? p.co2
@@ -39,10 +46,18 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
           : metric === 'abs'
             ? absoluteHumidity(p.temp_c, p.humidity)
             : tempOut(p.temp_c)
-  const chart: ChartSeries[] = shown.map((s) => ({
+  const roomLines: ChartSeries[] = shown.map((s) => ({
     name: s.name,
     points: s.points.map((p) => [p.t, valueOf(p)]),
   }))
+  const outsideValue = (o: (typeof outside)[number]) =>
+    metric === 'aqi' ? o.aqi : metric === 'dew' ? (o.dew_c == null ? null : tempOut(o.dew_c)) : o.temp_c == null ? null : tempOut(o.temp_c)
+  const outsidePoints = outside.flatMap((o) => {
+    const v = outsideValue(o)
+    return v == null ? [] : [[o.t, Math.round(v * 10) / 10] as [number, number]]
+  })
+  const outsideLine: ChartSeries[] = outsidePoints.length ? [{ name: metric === 'aqi' ? 'Outdoor AQI' : 'Outside', points: outsidePoints, outside: metric !== 'aqi' }] : []
+  const chart: ChartSeries[] = metric === 'aqi' ? outsideLine : [...roomLines, ...outsideLine]
 
   const stats = shown.map((s) => {
     const vals = s.points.map((p) => p.co2)
@@ -102,7 +117,17 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
         ))}
       </div>
 
-      {series.length === 0 ? (
+      {metric === 'aqi' && chart.length === 0 ? (
+        <Empty title="No outdoor air quality yet">
+          {!zip ? (
+            <>Add your ZIP code under <Link href="/app/devices#location" className="font-semibold text-brand">Settings</Link> to see air quality where you live.</>
+          ) : !env.airnowKey() ? (
+            'Outdoor air quality isn\u2019t switched on yet.'
+          ) : (
+            'No AirNow monitor near your ZIP code reported in this period. Outdoor data starts from when it was first loaded, up to 7 days back.'
+          )}
+        </Empty>
+      ) : series.length === 0 && metric !== 'aqi' ? (
         <Empty title="No readings in this period">Sensors upload every 5 minutes once they&apos;re on WiFi.</Empty>
       ) : (
         <Card>
@@ -110,29 +135,50 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
             series={chart}
             unit={unit}
             tz={house.timezone}
-            refLine={metric === 'co2' ? 1000 : metric === 'dew' ? Math.round(tempOut(COLD_SURFACE_DEW_C)) : undefined}
+            refLine={metric === 'co2' ? 1000 : metric === 'aqi' ? 100 : metric === 'dew' ? Math.round(tempOut(COLD_SURFACE_DEW_C)) : undefined}
           />
           {METRIC_NOTES[metric] && <p className="mt-2 text-xs text-muted">{METRIC_NOTES[metric]}</p>}
-          <form className="mt-4 border-t border-line pt-3">
-            <input type="hidden" name="range" value={range} />
-            <input type="hidden" name="metric" value={metric} />
-            {range === 'custom' && (
-              <>
-                <input type="hidden" name="from" value={fromYmd} />
-                <input type="hidden" name="to" value={toYmd} />
-              </>
-            )}
-            <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-              <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Rooms on chart</legend>
-              {series.map((s) => (
-                <label key={s.key} className="flex items-center gap-1.5">
-                  <input type="checkbox" name="rooms" value={s.key} defaultChecked={!picked || picked.has(s.key)} className="size-4 accent-[var(--brand)]" />
-                  {s.name}
-                </label>
+          {metric === 'aqi' && (
+            <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
+              {AQI_BANDS.map((b, i) => (
+                <span key={b.label} className="flex items-center gap-1">
+                  <span className="inline-block size-2 rounded-full" style={{ background: b.color }} />
+                  {b.label} {i === 0 ? '0–50' : b.max === Infinity ? '301+' : `${AQI_BANDS[i - 1].max + 1}–${b.max}`}
+                </span>
               ))}
-              <button className={buttonClass('secondary', 'sm')}>Update</button>
-            </fieldset>
-          </form>
+            </p>
+          )}
+          {(metric === 'temp' || metric === 'dew') && (
+            <p className="mt-2 text-xs text-muted">
+              {outsideLine.length
+                ? 'Dashed line: outside, from the nearest National Weather Service station to your ZIP code (hourly).'
+                : zip
+                  ? 'No outside readings for this period yet. They\u2019re kept from when your area was first loaded, up to 7 days back.'
+                  : <>Add your ZIP code under <Link href="/app/devices#location" className="text-brand">Settings</Link> to see the outside {metric === 'dew' ? 'dew point' : 'temperature'} here.</>}
+            </p>
+          )}
+          {metric !== 'aqi' && (
+            <form className="mt-4 border-t border-line pt-3">
+              <input type="hidden" name="range" value={range} />
+              <input type="hidden" name="metric" value={metric} />
+              {range === 'custom' && (
+                <>
+                  <input type="hidden" name="from" value={fromYmd} />
+                  <input type="hidden" name="to" value={toYmd} />
+                </>
+              )}
+              <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Rooms on chart</legend>
+                {series.map((s) => (
+                  <label key={s.key} className="flex items-center gap-1.5">
+                    <input type="checkbox" name="rooms" value={s.key} defaultChecked={!picked || picked.has(s.key)} className="size-4 accent-[var(--brand)]" />
+                    {s.name}
+                  </label>
+                ))}
+                <button className={buttonClass('secondary', 'sm')}>Update</button>
+              </fieldset>
+            </form>
+          )}
         </Card>
       )}
 

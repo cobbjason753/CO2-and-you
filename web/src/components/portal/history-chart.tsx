@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import uPlot from 'uplot'
 import 'uplot/dist/uPlot.min.css'
 
-export type ChartSeries = { name: string; points: [number, number][] }
+/** `outside`: outdoor weather or air quality, drawn as a dashed grey line that joins across gaps (it's hourly). */
+export type ChartSeries = { name: string; points: [number, number][]; outside?: boolean }
 
 // Distinguishable in light and dark, colour-blind friendly order.
 const PALETTE = ['#0f766e', '#7c3aed', '#ea580c', '#2563eb', '#db2777', '#65a30d', '#0891b2', '#a16207']
@@ -39,9 +40,11 @@ export function HistoryChart({ series, unit, tz, refLine }: { series: ChartSerie
         {},
         ...series.map((s, i) => ({
           label: s.name,
-          stroke: PALETTE[i % PALETTE.length],
+          stroke: s.outside ? (dark ? '#cbd5e1' : '#475569') : PALETTE[i % PALETTE.length],
           width: 2,
-          spanGaps: false,
+          dash: s.outside ? [6, 4] : undefined,
+          // Room lines break where a sensor was offline; the hourly outdoor line joins the room timestamps in between.
+          spanGaps: !!s.outside,
           value: (_u: uPlot, v: number | null) => (v == null ? '—' : `${Math.round(v * 10) / 10} ${unit}`),
         })),
       ],

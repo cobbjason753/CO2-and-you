@@ -4,6 +4,7 @@ import { deliverOutbox } from '@/lib/email'
 import { sendWeeklyReports } from '@/lib/reports'
 import { sendDailyReports } from '@/lib/daily-report'
 import { env } from '@/lib/env'
+import { refreshAllOutdoor } from '@/lib/outdoor'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -23,8 +24,10 @@ export async function GET(req: Request) {
   // Daily report: each house once a day, after 7 am in its own time zone.
   const daily = await sendDailyReports(now)
   const emails = await deliverOutbox()
+  // Outdoor weather and AQI: NWS only keeps a week, so store it even if nobody opens History.
+  const outdoor = await refreshAllOutdoor()
   await q(`DELETE FROM sessions WHERE expires_at < now()`)
   await q(`DELETE FROM rate_limits WHERE window_start < now() - interval '1 day'`)
   await q(`DELETE FROM tokens WHERE expires_at < now() - interval '7 days'`)
-  return Response.json({ ok: true, offline, reports, daily, emails })
+  return Response.json({ ok: true, offline, reports, daily, emails, outdoor })
 }

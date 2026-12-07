@@ -6,6 +6,7 @@ export const env = {
   stripeKey: () => process.env.STRIPE_SECRET_KEY || '',
   stripeWebhookSecret: () => process.env.STRIPE_WEBHOOK_SECRET || '',
   cronSecret: () => process.env.CRON_SECRET || '',
+  airnowKey: () => process.env.AIRNOW_API_KEY || '',
   isProd: () => process.env.NODE_ENV === 'production',
 }
 

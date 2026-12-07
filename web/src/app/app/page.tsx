@@ -10,6 +10,8 @@ import { Sparkline } from '@/components/portal/sparkline'
 import { dewPointC } from '@/lib/humidity'
 import { InstallBanner } from '@/components/portal/app-setup'
 import { nameDevice, chooseOrderHouse } from './actions'
+import { houseZip, outdoorNow, refreshOutdoor, aqiBand } from '@/lib/outdoor'
+import { after } from 'next/server'
 
 export const metadata = { title: 'Home' }
 
@@ -74,6 +76,9 @@ export default async function Dashboard() {
   const sub = await subscriptionForHouse(house.id)
   const lapsed = sub && !['active', 'trialing'].includes(sub.status)
   const isOwner = house.role === 'owner'
+  const zip = await houseZip(house.id)
+  const outside = zip ? await outdoorNow(zip) : null
+  if (zip) after(() => refreshOutdoor(zip)) // keeps the next visit current; throttled to every 30 min
 
   const reporting = devices.filter((d) => d.last_co2 != null)
   const worst = reporting.reduce<Dev | null>((w, d) => (!w || (d.last_co2 ?? 0) > (w.last_co2 ?? 0) ? d : w), null)
@@ -101,6 +106,19 @@ export default async function Dashboard() {
               </>
             )}
           </p>
+          {(outside?.temp_c != null || outside?.aqi != null) && (
+            <p className="text-sm text-muted">
+              Outside{outside.temp_c != null && <> {fmtTemp(outside.temp_c, user.temp_unit)}</>}
+              {outside.aqi != null && (
+                <>
+                  {outside.temp_c != null && ' ·'} air quality{' '}
+                  <Link href="/app/history?metric=aqi" className="font-medium" style={{ color: aqiBand(outside.aqi).color }}>
+                    AQI {outside.aqi} ({aqiBand(outside.aqi).label.toLowerCase()})
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
         </div>
         <LinkButton href="/app/history" kind="secondary" size="sm">History</LinkButton>
       </div>

@@ -20,6 +20,8 @@ import { env } from '@/lib/env'
 import { run, str, int, UserError, type FormState } from '@/lib/action'
 import { createSupportRequest, SupportRateLimited } from '@/lib/support'
 import { assertEmailAvailable, normalizeEmail } from '@/lib/email-change'
+import { normalizeZip, zipPoint, refreshOutdoor } from '@/lib/outdoor'
+import { after } from 'next/server'
 
 // ---------- house switching ----------
 export async function switchHouse(d: FormData) {
@@ -128,6 +130,23 @@ export async function claim(_: FormState, d: FormData): Promise<FormState> {
   if (!r.ok) return { error: r.error }
   await audit(user, 'device.claim', { type: 'device', id: r.deviceId }, { house: house.id })
   redirect('/app/devices?claimed=1')
+}
+
+/** ZIP code for outdoor weather and air quality. Blank clears it. */
+export async function setHouseZip(_: FormState, d: FormData): Promise<FormState> {
+  return run(async () => {
+    const { house } = await requireHouse({ owner: true })
+    const raw = str(d, 'zip')
+    if (!raw) {
+      await q('UPDATE houses SET zip = NULL WHERE id = $1', [house.id])
+      return 'ZIP code removed.'
+    }
+    const zip = normalizeZip(raw)
+    if (!zip || !(await zipPoint(zip))) throw new UserError('Enter a 5-digit US ZIP code.')
+    await q('UPDATE houses SET zip = $2 WHERE id = $1', [house.id, zip])
+    after(() => refreshOutdoor(zip)) // have outdoor data ready by the time they open History
+    return 'Saved. Outside conditions will show on History.'
+  }, '/app')
 }
 
 export async function renameRoom(_: FormState, d: FormData): Promise<FormState> {

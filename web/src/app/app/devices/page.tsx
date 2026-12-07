@@ -4,7 +4,8 @@ import { timeAgo, isOnline, signalBars, hasFreshReading } from '@/lib/units'
 import { Card, PageHeader, Field, Input, Select, Badge, SignalBars, Notice, Empty } from '@/components/ui'
 import { ActionForm } from '@/components/forms'
 import { ToggleSwitch } from '@/components/portal/toggle'
-import { nameDevice, moveDevice, removeDevice, claim, renameRoom, deleteRoom, setDisplay } from '../actions'
+import { nameDevice, moveDevice, removeDevice, claim, renameRoom, deleteRoom, setDisplay, setHouseZip } from '../actions'
+import { houseZip } from '@/lib/outdoor'
 
 export const metadata = { title: 'Settings' }
 
@@ -18,6 +19,7 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
       WHERE d.house_id = $1 ORDER BY r.name NULLS FIRST, d.id`,
     [house.id],
   )
+  const zip = await houseZip(house.id)
   const rooms = await q<{ id: string; name: string; n: number }>(
     `SELECT r.id, r.name, count(d.id)::int AS n FROM rooms r LEFT JOIN devices d ON d.room_id = r.id
       WHERE r.house_id = $1 GROUP BY r.id ORDER BY r.name`,
@@ -136,6 +138,24 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
           </ActionForm>
         </Card>
       )}
+
+      <Card title="Location" className="scroll-mt-20">
+        <div id="location" />
+        <p className="mb-3 text-sm text-muted">
+          Your ZIP code lets History show the outside temperature, dew point and air quality next to your rooms. We only store the ZIP code.
+        </p>
+        {isOwner ? (
+          <ActionForm action={setHouseZip} submit="Save" inline size="sm">
+            <div className="min-w-0 max-w-48 flex-1">
+              <Field label="ZIP code">
+                <Input name="zip" defaultValue={zip ?? ''} inputMode="numeric" autoComplete="postal-code" placeholder="e.g. 10001" maxLength={10} />
+              </Field>
+            </div>
+          </ActionForm>
+        ) : (
+          <p className="text-sm">{zip ? <>ZIP code <b>{zip}</b></> : 'No ZIP code set. The house owner can add one.'}</p>
+        )}
+      </Card>
 
       {isOwner && rooms.length > 0 && (
         <Card title="Rooms">

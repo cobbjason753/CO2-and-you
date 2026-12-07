@@ -82,8 +82,8 @@ Start with list_my_sensors, then diagnose_sensor for the sensor in question. The
 
 # Where things are in the app
 - Home: current CO2, temperature, humidity and dew point for each room, with a 24-hour sparkline.
-- History: 24 hours, 7 days, 30 days or a custom range; CO2, temperature, humidity, dew point or absolute humidity; rooms on one chart; CSV export (includes dew point and absolute humidity).
-- Settings: name or rename a sensor's room, move a sensor to another room, signal strength and firmware version, "Screen & light" on/off, claim a sensor by its label code (or scan the label's QR code), remove a sensor.
+- History: 24 hours, 7 days, 30 days or a custom range; CO2, temperature, humidity, dew point, absolute humidity or Outdoor AQI; the Temperature and Dew point charts add a dashed "Outside" line (nearest National Weather Service station; outdoor history only goes back to when the house's ZIP code was first used, at most 7 days before); rooms on one chart; CSV export (includes dew point and absolute humidity).
+- Settings: Location (the house's ZIP code, used for outside weather and air quality; owners can change it; filled in from the shipping address for ordered sensors), name or rename a sensor's room, move a sensor to another room, signal strength and firmware version, "Screen & light" on/off, claim a sensor by its label code (or scan the label's QR code), remove a sensor.
 - Alerts: house CO2 alert level plus per-room overrides, "sensor offline after N hours", alert history. Alerts come by email and, on phones that turned them on, as notifications.
 - Reports: daily report each morning after 7 am house time and a weekly summary on Mondays; each can be turned off, previewed or emailed.
 - Household: invite people by email (owner or viewer), rename the house, time zone, several houses with the switcher at the top.
