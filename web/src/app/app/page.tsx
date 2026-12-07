@@ -149,36 +149,41 @@ export default async function Dashboard() {
           const band = fresh ? co2Band(d.last_co2) : null
           const alert = openAlerts.find((a) => a.device_id === d.id)
           return (
-            <Card key={d.id} className={cx(band === 'poor' && 'border-poor/50')}>
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h2 className="truncate font-semibold">{d.room ?? 'Unnamed device'}</h2>
-                  <p className="text-xs text-muted">
-                    {fresh
-                      ? `Updated ${timeAgo(d.last_reading_at)}`
-                      : online
-                        ? `Connected · last reading ${timeAgo(d.last_reading_at)}`
-                        : d.last_seen_at
-                          ? `Offline · last seen ${timeAgo(d.last_seen_at)}`
-                          : 'Waiting for first connection'}
-                  </p>
+            <Card key={d.id} className={cx('transition-colors hover:border-brand/50', band === 'poor' && 'border-poor/50')}>
+              <Link
+                href={`/app/history?rooms=${encodeURIComponent(d.room_id ?? `device:${d.id}`)}`}
+                className="block"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="truncate font-semibold">{d.room ?? 'Unnamed device'}</h2>
+                    <p className="text-xs text-muted">
+                      {fresh
+                        ? `Updated ${timeAgo(d.last_reading_at)}`
+                        : online
+                          ? `Connected · last reading ${timeAgo(d.last_reading_at)}`
+                          : d.last_seen_at
+                            ? `Offline · last seen ${timeAgo(d.last_seen_at)}`
+                            : 'Waiting for first connection'}
+                    </p>
+                  </div>
+                  {fresh ? <BandBadge ppm={d.last_co2} /> : online ? <Badge tone="fair">No readings</Badge> : <Badge>Offline</Badge>}
                 </div>
-                {fresh ? <BandBadge ppm={d.last_co2} /> : online ? <Badge tone="fair">No readings</Badge> : <Badge>Offline</Badge>}
-              </div>
-              <div className="mt-3 flex items-baseline gap-1.5">
-                <span className={cx('tabular text-4xl font-bold', band ? bandText[band] : 'text-muted')}>{d.last_co2 ?? '—'}</span>
-                <span className="text-sm text-muted">ppm CO2</span>
-              </div>
-              <div className="mt-1 flex gap-4 text-sm text-muted tabular">
-                <span>{fmtTemp(d.last_temp_c, user.temp_unit)}</span>
-                <span>{d.last_humidity != null ? `${d.last_humidity.toFixed(0)}% humidity` : '—'}</span>
-                {d.last_temp_c != null && d.last_humidity != null && (
-                  <span title="Dew point: windows and walls colder than this get wet">dew point {fmtTemp(dewPointC(d.last_temp_c, d.last_humidity), user.temp_unit).replace('.0', '').replace(/\.\d/, '')}</span>
-                )}
-              </div>
-              <div className="mt-3">
-                <Sparkline points={spark.get(d.room_id ?? `device:${d.id}`) ?? []} />
-              </div>
+                <div className="mt-3 flex items-baseline gap-1.5">
+                  <span className={cx('tabular text-4xl font-bold', band ? bandText[band] : 'text-muted')}>{d.last_co2 ?? '—'}</span>
+                  <span className="text-sm text-muted">ppm CO2</span>
+                </div>
+                <div className="mt-1 flex gap-4 text-sm text-muted tabular">
+                  <span>{fmtTemp(d.last_temp_c, user.temp_unit)}</span>
+                  <span>{d.last_humidity != null ? `${d.last_humidity.toFixed(0)}% humidity` : '—'}</span>
+                  {d.last_temp_c != null && d.last_humidity != null && (
+                    <span title="Dew point: windows and walls colder than this get wet">dew point {fmtTemp(dewPointC(d.last_temp_c, d.last_humidity), user.temp_unit).replace('.0', '').replace(/\.\d/, '')}</span>
+                  )}
+                </div>
+                <div className="mt-3">
+                  <Sparkline points={spark.get(d.room_id ?? `device:${d.id}`) ?? []} />
+                </div>
+              </Link>
               {online && !fresh && (
                 <p className="mt-2 text-xs text-fair">
                   The sensor is connected but its CO2 sensor isn&apos;t sending readings. Unplug it for 10 seconds and plug it back in; if that doesn&apos;t help,{' '}
