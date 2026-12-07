@@ -53,7 +53,56 @@ async function getJson(url: string, timeoutMs = 8000): Promise<any> {
   return r.json()
 }
 
-type Area = { zip: string; lat: number; lon: number; nws_station: string | null; weather_fetched_at: Date | null; aqi_fetched_at: Date | null }
+type Area = {
+  zip: string
+  lat: number
+  lon: number
+  nws_station: string | null
+  nws_forecast: string | null
+  weather_fetched_at: Date | null
+  aqi_fetched_at: Date | null
+  forecast_fetched_at: Date | null
+}
+
+/** Nearest observation station and the forecast URL for the area (one NWS lookup, then stored). */
+async function nwsPoint(a: Area): Promise<{ station: string; forecast: string | null }> {
+  if (a.nws_station && a.nws_forecast) return { station: a.nws_station, forecast: a.nws_forecast }
+  const pt = await getJson(`${NWS}/points/${a.lat.toFixed(4)},${a.lon.toFixed(4)}`)
+  let station = a.nws_station
+  if (!station) {
+    const st = await getJson(pt.properties.observationStations)
+    station = st.features?.[0]?.properties?.stationIdentifier ?? null
+    if (!station) throw new Error(`no NWS station near ${a.zip}`)
+  }
+  const forecast: string | null = pt.properties?.forecast ?? null
+  await q('UPDATE outdoor_areas SET nws_station = $2, nws_forecast = $3 WHERE zip = $1', [a.zip, station, forecast])
+  a.nws_station = station
+  a.nws_forecast = forecast
+  return { station: station!, forecast }
+}
+
+/** The next overnight period of an NWS forecast: its low in °C and when it starts. Exported for tests. */
+export function tonightLow(periods: any[]): { lowC: number; start: Date } | null {
+  const p = periods.find((x) => x && x.isDaytime === false && typeof x.temperature === 'number')
+  if (!p) return null
+  const v = typeof p.temperature === 'number' ? p.temperature : p.temperature?.value
+  const lowC = p.temperatureUnit === 'F' ? ((v - 32) * 5) / 9 : v
+  return { lowC: Math.round(lowC * 10) / 10, start: new Date(p.startTime) }
+}
+
+async function refreshForecast(a: Area, now: number) {
+  const { forecast } = await nwsPoint(a)
+  if (!forecast) return 0
+  const f = await getJson(forecast)
+  const t = tonightLow(f.properties?.periods ?? [])
+  await q('UPDATE outdoor_areas SET tonight_low_c = $2, tonight_start = $3, forecast_fetched_at = $4 WHERE zip = $1', [
+    a.zip,
+    t?.lowC ?? null,
+    t?.start ?? null,
+    new Date(now),
+  ])
+  return t ? 1 : 0
+}
 
 async function area(zip: string): Promise<Area | null> {
   const row = await one<Area>('SELECT * FROM outdoor_areas WHERE zip = $1', [zip])
@@ -112,14 +161,7 @@ export function hourlyAqi(rows: any[], lat: number, lon: number): { t: number; a
 }
 
 async function refreshWeather(a: Area, now: number) {
-  let station = a.nws_station
-  if (!station) {
-    const pt = await getJson(`${NWS}/points/${a.lat.toFixed(4)},${a.lon.toFixed(4)}`)
-    const st = await getJson(pt.properties.observationStations)
-    station = st.features?.[0]?.properties?.stationIdentifier ?? null
-    if (!station) throw new Error(`no NWS station near ${a.zip}`)
-    await q('UPDATE outdoor_areas SET nws_station = $2 WHERE zip = $1', [a.zip, station])
-  }
+  const { station } = await nwsPoint(a)
   const since = Math.max(now - HISTORY_DAYS * 86400_000, (a.weather_fetched_at?.getTime() ?? 0) - 2 * HOUR)
   const obs = await getJson(`${NWS}/stations/${station}/observations?start=${new Date(since).toISOString().replace(/\.\d+Z$/, 'Z')}`)
   const rows = hourlyWeather(obs.features ?? [])
@@ -165,10 +207,13 @@ export async function refreshOutdoor(zip: string, maxAge = REFRESH_MS, now = Dat
   try {
     const a = await area(zip)
     if (!a) return out
+    // Weather first: it stores the NWS lookup the forecast needs.
     const [w, aq] = await Promise.allSettled([
       stale(a.weather_fetched_at, now, maxAge) ? refreshWeather(a, now) : Promise.resolve(0),
       stale(a.aqi_fetched_at, now, maxAge) ? refreshAqi(a, now) : Promise.resolve(0),
     ])
+    if (stale(a.forecast_fetched_at, now, Math.max(maxAge, 3 * HOUR)))
+      await refreshForecast(a, now).catch((e) => console.error('outdoor forecast', zip, e))
     if (w.status === 'fulfilled') out.weather = w.value
     else console.error('outdoor weather', zip, w.reason)
     if (aq.status === 'fulfilled') out.aqi = aq.value
@@ -185,8 +230,9 @@ export async function refreshOutdoorWithin(zip: string, ms: number) {
 }
 
 /**
- * For the cron (every 15 min): keep every house's area filled in even if nobody opens History, since NWS
- * only keeps a week. Areas older than 3 hours only, to stay well inside AirNow's 500 requests an hour.
+ * For the cron (every 15 min): keep every house's area filled in even if nobody opens History (NWS only
+ * keeps a week) and current enough for outdoor AQI alerts. Each area at most hourly: one AirNow request
+ * per ZIP an hour, inside AirNow's 500 an hour up to a few hundred ZIP codes.
  */
 export async function refreshAllOutdoor(budgetMs = 30_000, batch = 4) {
   const stop = Date.now() + budgetMs
@@ -197,7 +243,7 @@ export async function refreshAllOutdoor(budgetMs = 30_000, batch = 4) {
   )
   let n = 0
   for (let i = 0; i < zips.length && Date.now() < stop; i += batch) {
-    await Promise.all(zips.slice(i, i + batch).map((z) => refreshOutdoor(z.zip, 3 * HOUR)))
+    await Promise.all(zips.slice(i, i + batch).map((z) => refreshOutdoor(z.zip, HOUR - 5 * 60_000)))
     n += zips.slice(i, i + batch).length
   }
   return n
@@ -213,8 +259,9 @@ export async function outdoorSeries(zip: string, from: Date, to: Date): Promise<
 
 /** Latest outdoor values within the last 3 hours (each field may come from a different hour). */
 export async function outdoorNow(zip: string) {
-  return one<{ temp_c: number | null; aqi: number | null; t: Date }>(
+  return one<{ temp_c: number | null; humidity: number | null; aqi: number | null; t: Date | null }>(
     `SELECT (array_agg(temp_c ORDER BY t DESC) FILTER (WHERE temp_c IS NOT NULL))[1] AS temp_c,
+            (array_agg(humidity ORDER BY t DESC) FILTER (WHERE humidity IS NOT NULL AND temp_c IS NOT NULL))[1] AS humidity,
             (array_agg(aqi ORDER BY t DESC) FILTER (WHERE aqi IS NOT NULL))[1] AS aqi,
             max(t) AS t
        FROM outdoor_readings WHERE zip = $1 AND t > now() - interval '3 hours'`,
@@ -222,12 +269,4 @@ export async function outdoorNow(zip: string) {
   )
 }
 
-export const AQI_BANDS = [
-  { max: 50, label: 'Good', color: '#16a34a' },
-  { max: 100, label: 'Moderate', color: '#ca8a04' },
-  { max: 150, label: 'Unhealthy for sensitive groups', color: '#ea580c' },
-  { max: 200, label: 'Unhealthy', color: '#dc2626' },
-  { max: 300, label: 'Very unhealthy', color: '#9333ea' },
-  { max: Infinity, label: 'Hazardous', color: '#7f1d1d' },
-] as const
-export const aqiBand = (aqi: number) => AQI_BANDS.find((b) => aqi <= b.max)!
+export { AQI_BANDS, aqiBand } from './outdoor-advice'

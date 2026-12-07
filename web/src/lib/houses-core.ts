@@ -17,6 +17,6 @@ export async function createHouse(c: Db, ownerId: string, name = 'My home', time
   const id = newHouseId()
   await q('INSERT INTO houses (id, name, timezone) VALUES ($1,$2,$3)', [id, name, timezone], c)
   await q(`INSERT INTO house_members (house_id, user_id, role) VALUES ($1,$2,'owner')`, [id, ownerId], c)
-  await q(`INSERT INTO alert_rules (house_id, kind, threshold) VALUES ($1,'co2',1200), ($1,'offline',6)`, [id], c)
+  await q(`INSERT INTO alert_rules (house_id, kind, threshold) VALUES ($1,'co2',1200), ($1,'offline',6), ($1,'aqi',101), ($1,'condensation',0)`, [id], c)
   return id
 }

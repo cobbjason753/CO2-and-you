@@ -181,6 +181,13 @@ export async function saveAlerts(_: FormState, d: FormData): Promise<FormState> 
     if (hours == null || hours < 1 || hours > 72) throw new UserError('Offline alert must be 1–72 hours.')
     await q(`UPDATE alert_rules SET threshold = $2, enabled = $3 WHERE house_id = $1 AND kind = 'co2' AND room_id IS NULL`, [house.id, co2, d.get('co2_on') === 'on'])
     await q(`UPDATE alert_rules SET threshold = $2, enabled = $3 WHERE house_id = $1 AND kind = 'offline' AND room_id IS NULL`, [house.id, hours, d.get('offline_on') === 'on'])
+    const aqi = [101, 151, 201].includes(int(d, 'aqi') ?? 0) ? int(d, 'aqi')! : 101
+    for (const [kind, threshold, on] of [['aqi', aqi, d.get('aqi_on') === 'on'], ['condensation', 0, d.get('cond_on') === 'on']] as const)
+      await q(
+        `INSERT INTO alert_rules (house_id, kind, threshold, enabled) VALUES ($1,$2,$3,$4)
+         ON CONFLICT (house_id, kind, coalesce(room_id::text, '')) DO UPDATE SET threshold = $3, enabled = $4`,
+        [house.id, kind, threshold, on],
+      )
     return 'Alert settings saved.'
   }, '/app/alerts')
 }

@@ -1,8 +1,11 @@
 import { requireHouse } from '@/lib/houses'
+import { fmtTemp } from '@/lib/units'
 import { q } from '@/lib/db'
 import { Card, PageHeader, Field, Input, Select, Badge, Empty, Notice } from '@/components/ui'
 import { ActionForm } from '@/components/forms'
+import Link from 'next/link'
 import { saveAlerts, saveRoomAlert } from '../actions'
+import { houseZip } from '@/lib/outdoor'
 
 export const metadata = { title: 'Alerts' }
 
@@ -10,7 +13,7 @@ const fmt = (d: Date, tz: string) =>
   new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d)
 
 export default async function AlertsPage() {
-  const { house } = await requireHouse()
+  const { house, user } = await requireHouse()
   const isOwner = house.role === 'owner'
   const rules = await q<{ kind: string; room_id: string | null; threshold: number; enabled: boolean; room: string | null }>(
     `SELECT a.kind, a.room_id, a.threshold, a.enabled, r.name AS room FROM alert_rules a LEFT JOIN rooms r ON r.id = a.room_id WHERE a.house_id = $1`,
@@ -18,6 +21,9 @@ export default async function AlertsPage() {
   )
   const co2 = rules.find((r) => r.kind === 'co2' && !r.room_id)
   const offline = rules.find((r) => r.kind === 'offline' && !r.room_id)
+  const aqi = rules.find((r) => r.kind === 'aqi' && !r.room_id)
+  const cond = rules.find((r) => r.kind === 'condensation' && !r.room_id)
+  const zip = await houseZip(house.id)
   const rooms = await q<{ id: string; name: string }>('SELECT id, name FROM rooms WHERE house_id = $1 ORDER BY name', [house.id])
   const overrides = new Map(rules.filter((r) => r.room_id && r.kind === 'co2').map((r) => [r.room_id!, r.threshold]))
   const events = await q<any>(
@@ -52,6 +58,34 @@ export default async function AlertsPage() {
                 </Field>
               </div>
             </div>
+            <div className="grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
+              {!zip && (
+                <p className="text-sm text-muted sm:col-span-2">
+                  These use the weather and air quality near you. Add your ZIP code under{' '}
+                  <Link href="/app/devices#location" className="text-brand">Settings</Link> to turn them on.
+                </p>
+              )}
+              <div className="space-y-2">
+                <label className="flex items-center gap-2 font-medium">
+                  <input type="checkbox" name="aqi_on" defaultChecked={aqi?.enabled ?? true} className="size-4 accent-[var(--brand)]" /> Outdoor air quality
+                </label>
+                <Field label="Alert when outdoor AQI reaches" hint="For wildfire smoke and high ozone. We tell you to keep windows closed, and again when it clears.">
+                  <Select name="aqi" defaultValue={String(aqi?.threshold ?? 101)}>
+                    <option value="101">101: unhealthy for sensitive groups</option>
+                    <option value="151">151: unhealthy</option>
+                    <option value="201">201: very unhealthy</option>
+                  </Select>
+                </Field>
+              </div>
+              <div className="space-y-2">
+                <label className="flex items-center gap-2 font-medium">
+                  <input type="checkbox" name="cond_on" defaultChecked={cond?.enabled ?? true} className="size-4 accent-[var(--brand)]" /> Window condensation
+                </label>
+                <p className="text-xs text-muted">
+                  An evening heads-up when tonight&apos;s forecast low will make windows cold enough for a room&apos;s moisture to condense on them, with what to do about it. At most once a night.
+                </p>
+              </div>
+            </div>
           </fieldset>
         </ActionForm>
       </Card>
@@ -83,7 +117,13 @@ export default async function AlertsPage() {
             {events.map((e) => (
               <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                 <span>
-                  <b>{e.room}</b> — {e.kind === 'co2' ? `CO2 reached ${Math.round(e.value)} ppm (level ${e.threshold})` : `offline for ${e.threshold}+ hours`}
+                  {e.kind === 'aqi' ? (
+                    <><b>Outdoors</b> — air quality reached AQI {Math.round(e.value)} (level {e.threshold})</>
+                  ) : e.kind === 'condensation' ? (
+                    <><b>{e.room_id ? e.room : 'Windows'}</b> — condensation likely overnight (dew point {fmtTemp(e.value, user.temp_unit)}, low {fmtTemp(e.threshold, user.temp_unit)})</>
+                  ) : (
+                    <><b>{e.room}</b> — {e.kind === 'co2' ? `CO2 reached ${Math.round(e.value)} ppm (level ${e.threshold})` : `offline for ${e.threshold}+ hours`}</>
+                  )}
                 </span>
                 <span className="flex items-center gap-2 text-xs text-muted">
                   {fmt(e.started_at, house.timezone)}

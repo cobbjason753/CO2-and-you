@@ -116,8 +116,16 @@ Dew point charts, and an **Outdoor AQI** tab (EPA AirNow). Home shows the curren
 - **Location**: each house's 5-digit ZIP code, taken from its order's shipping address or set by the owner under
   Settings › Location. ZIP centres come from the Census ZCTA gazetteer in `src/lib/data/zip-centroids.json`.
 - Data is cached hourly per ZIP in `outdoor_readings` (`src/lib/outdoor.ts`), refreshed when someone opens History or
-  Home (at most every 30 min) and by the cron. NWS only keeps 7 days, so outdoor history starts when a ZIP is first
-  used and builds up from there. Run `npm run migrate` for the new tables.
+  Home (at most every 30 min) and by the cron (hourly per ZIP: one AirNow request per ZIP an hour, inside AirNow's
+  500 an hour up to a few hundred ZIP codes). NWS only keeps 7 days, so outdoor history starts when a ZIP is first
+  used and builds up from there. Tonight's forecast low (NWS) is stored on `outdoor_areas` every 3 hours.
+- What uses it (`src/lib/outdoor-advice.ts`, `src/lib/alerts.ts`):
+  - **CO2 alerts** pick their advice from outdoor AQI and temperature (no "open a window" during smoke).
+  - **Outdoor air quality alert** (cron): when the AQI reaches the house's level (101/151/201), with an all-clear.
+  - **Window condensation alert** (cron, 4–9 pm local, once a night): tonight's low vs. each room's dew point, using
+    an ordinary double-pane window's inside surface temperature (`windowSurfaceC`).
+  - **History**: outside absolute humidity line, and a "Right now" note on whether airing out dries the home.
+- Run `npm run migrate` for the new tables (008, 009).
 
 ## Help assistant
 

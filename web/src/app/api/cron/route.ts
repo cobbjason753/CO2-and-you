@@ -1,5 +1,5 @@
 import { pool, q } from '@/lib/db'
-import { checkOffline } from '@/lib/alerts'
+import { checkOffline, checkOutdoorAqi, checkCondensation } from '@/lib/alerts'
 import { deliverOutbox } from '@/lib/email'
 import { sendWeeklyReports } from '@/lib/reports'
 import { sendDailyReports } from '@/lib/daily-report'
@@ -24,10 +24,13 @@ export async function GET(req: Request) {
   // Daily report: each house once a day, after 7 am in its own time zone.
   const daily = await sendDailyReports(now)
   const emails = await deliverOutbox()
-  // Outdoor weather and AQI: NWS only keeps a week, so store it even if nobody opens History.
+  // Outdoor weather, AQI and forecast (NWS only keeps a week, so store it even if nobody opens History),
+  // then the alerts that use them.
   const outdoor = await refreshAllOutdoor()
+  const aqi = await checkOutdoorAqi(pool())
+  const condensation = await checkCondensation(pool(), now)
   await q(`DELETE FROM sessions WHERE expires_at < now()`)
   await q(`DELETE FROM rate_limits WHERE window_start < now() - interval '1 day'`)
   await q(`DELETE FROM tokens WHERE expires_at < now() - interval '7 days'`)
-  return Response.json({ ok: true, offline, reports, daily, emails, outdoor })
+  return Response.json({ ok: true, offline, reports, daily, emails, outdoor, aqi, condensation })
 }

@@ -4,9 +4,11 @@ import { houseSeries } from '@/lib/readings'
 import { resolveRange, ymdIn } from '@/lib/time'
 import { cToF } from '@/lib/units'
 import { dewPointC, absoluteHumidity, COLD_SURFACE_DEW_C } from '@/lib/humidity'
-import { Card, PageHeader, Empty, Input, buttonClass, cx } from '@/components/ui'
+import { Card, PageHeader, Empty, Input, Notice, buttonClass, cx } from '@/components/ui'
 import { HistoryChart, type ChartSeries } from '@/components/portal/history-chart'
-import { houseZip, refreshOutdoorWithin, outdoorSeries, AQI_BANDS } from '@/lib/outdoor'
+import { houseZip, refreshOutdoorWithin, outdoorSeries, outdoorNow, AQI_BANDS } from '@/lib/outdoor'
+import { dryingAdvice } from '@/lib/outdoor-advice'
+import { q } from '@/lib/db'
 import { env } from '@/lib/env'
 
 export const metadata = { title: 'History' }
@@ -28,9 +30,24 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
   const metric = (sp.metric && sp.metric in METRICS ? sp.metric : 'co2') as keyof typeof METRICS
   const { series, bucket } = await houseSeries(house.id, from, to)
   const zip = await houseZip(house.id)
-  const wantsOutside = metric === 'temp' || metric === 'dew' || metric === 'aqi'
+  const wantsOutside = metric !== 'co2'
   if (zip && wantsOutside && to.getTime() > Date.now() - 8 * 86400_000) await refreshOutdoorWithin(zip, 4000)
   const outside = zip && wantsOutside ? await outdoorSeries(zip, from, to) : []
+
+  // Humidity tabs: would airing out right now dry the home or add moisture?
+  let drying: ReturnType<typeof dryingAdvice> | null = null
+  if (zip && (metric === 'humidity' || metric === 'abs')) {
+    const now = await outdoorNow(zip)
+    const rooms = await q<{ t: number; rh: number }>(
+      `SELECT last_temp_c AS t, last_humidity AS rh FROM devices
+        WHERE house_id = $1 AND last_reading_at > now() - interval '1 hour' AND last_temp_c IS NOT NULL AND last_humidity IS NOT NULL`,
+      [house.id],
+    )
+    if (now?.temp_c != null && now.humidity != null && rooms.length) {
+      const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
+      drying = dryingAdvice(avg(rooms.map((r) => absoluteHumidity(r.t, r.rh))), absoluteHumidity(now.temp_c, now.humidity), avg(rooms.map((r) => r.rh)))
+    }
+  }
   const picked = sp.rooms ? new Set([sp.rooms].flat()) : null
   const shown = series.filter((s) => !picked || picked.has(s.key))
 
@@ -51,7 +68,15 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
     points: s.points.map((p) => [p.t, valueOf(p)]),
   }))
   const outsideValue = (o: (typeof outside)[number]) =>
-    metric === 'aqi' ? o.aqi : metric === 'dew' ? (o.dew_c == null ? null : tempOut(o.dew_c)) : o.temp_c == null ? null : tempOut(o.temp_c)
+    metric === 'aqi'
+      ? o.aqi
+      : metric === 'dew'
+        ? o.dew_c == null ? null : tempOut(o.dew_c)
+        : metric === 'abs'
+          ? o.temp_c == null || o.humidity == null ? null : absoluteHumidity(o.temp_c, o.humidity)
+          : metric === 'temp'
+            ? o.temp_c == null ? null : tempOut(o.temp_c)
+            : null // relative humidity outside isn't comparable with inside: the advice below covers it
   const outsidePoints = outside.flatMap((o) => {
     const v = outsideValue(o)
     return v == null ? [] : [[o.t, Math.round(v * 10) / 10] as [number, number]]
@@ -117,6 +142,12 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
         ))}
       </div>
 
+      {drying && (
+        <Notice tone={drying.tone === 'warn' ? 'warn' : drying.tone === 'good' ? 'ok' : 'info'}>
+          <b>Right now:</b> {drying.text}
+        </Notice>
+      )}
+
       {metric === 'aqi' && chart.length === 0 ? (
         <Empty title="No outdoor air quality yet">
           {!zip ? (
@@ -148,13 +179,13 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
               ))}
             </p>
           )}
-          {(metric === 'temp' || metric === 'dew') && (
+          {(metric === 'temp' || metric === 'dew' || metric === 'abs') && (
             <p className="mt-2 text-xs text-muted">
               {outsideLine.length
                 ? 'Dashed line: outside, from the nearest National Weather Service station to your ZIP code (hourly).'
                 : zip
                   ? 'No outside readings for this period yet. They\u2019re kept from when your area was first loaded, up to 7 days back.'
-                  : <>Add your ZIP code under <Link href="/app/devices#location" className="text-brand">Settings</Link> to see the outside {metric === 'dew' ? 'dew point' : 'temperature'} here.</>}
+                  : <>Add your ZIP code under <Link href="/app/devices#location" className="text-brand">Settings</Link> to see the outside {metric === 'dew' ? 'dew point' : metric === 'abs' ? 'absolute humidity' : 'temperature'} here.</>}
             </p>
           )}
           {metric !== 'aqi' && (
