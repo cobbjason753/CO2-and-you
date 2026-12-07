@@ -78,7 +78,7 @@ export default async function HelpPage() {
           <li>Plug it in where people spend time, about head height, away from windows, vents and your breath.</li>
           <li>The screen shows a QR code. Scan it with your phone camera to join the sensor&apos;s setup WiFi (or join the network shown on screen with the password shown).</li>
           <li>A setup page opens. Pick your home WiFi, enter its password and tap Save. 2.4 GHz networks only.</li>
-          <li>Within 5 minutes the sensor appears on your Home page as &quot;Unnamed device&quot;. Give it a room name there or under Devices — the name also shows on the sensor&apos;s screen.</li>
+          <li>Within 5 minutes the sensor appears on your Home page as &quot;Unnamed device&quot;. Give it a room name there or under Settings — the name also shows on the sensor&apos;s screen.</li>
         </ol>
         <p className="mt-2 text-sm text-muted">Changed your WiFi? Hold the button on the back for 5 seconds to reopen setup.</p>
       </Card>

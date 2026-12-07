@@ -50,21 +50,21 @@ In the app: dew point is on each room's card on Home; History has Dew point and 
 1. Plug it in where people spend time, about head height, away from windows, vents and your breath.
 2. On first start (or when it can't join a saved WiFi network) the screen shows "SETUP" and a QR code. Scanning it with the phone camera joins the sensor's own setup WiFi, named "CO2AndYou-" followed by 4 characters. No camera? The screen also shows the network name and password; join it in the phone's WiFi settings and open 192.168.4.1 in the browser.
 3. A setup page opens. Pick the home WiFi, enter its password and tap Save. Only 2.4 GHz networks work; 5 GHz-only networks won't connect. The screen shows "Setup complete! Connected to WiFi" when it worked.
-4. Within about 5 minutes the sensor appears in the app on Home as "Unnamed device". Give it a room name there or under Devices; the name then shows on the sensor's screen within 5 minutes.
+4. Within about 5 minutes the sensor appears in the app on Home as "Unnamed device". Give it a room name there or under Settings; the name then shows on the sensor's screen within 5 minutes.
 To change WiFi later (new router, new password, moved house): hold the button on the back for 5 seconds; the setup QR code comes back.
-Sensors ordered from CobSci are linked to the customer's house when they ship. A sensor from somewhere else (a gift, a store, a second-hand unit) is added under Devices with the claim code printed on its label, or by scanning the label's QR code.
+Sensors ordered from CobSci are linked to the customer's house when they ship. A sensor from somewhere else (a gift, a store, a second-hand unit) is added under Settings with the claim code printed on its label, or by scanning the label's QR code.
 
 # What the sensor's screen means
 - "Starting..." / "Checking CO2 sensor": normal for the first seconds after power-up.
 - "SETUP" with a QR code: it isn't connected to WiFi. Follow setup step 2. If it keeps coming back after setup, the WiFi password was probably wrong or the network is 5 GHz-only.
 - "Connecting... Sending first readings to CobSci": it has WiFi and is reaching our servers for the first time. Give it a few minutes.
-- "Not linked yet — Add it at cobsci.com with the claim code on its label": it reaches our servers but isn't in anyone's house. Claim it under Devices with the label's claim code.
+- "Not linked yet — Add it at cobsci.com with the claim code on its label": it reaches our servers but isn't in anyone's house. Claim it under Settings with the label's claim code.
 - "Not named yet — Name this room in the CobSci app": working; give it a room name in the app.
 - "Not registered — Contact support with esp32-…": our system doesn't recognise this unit. Contact support (the code shown is its device ID).
 - "Sensor error — Check wiring": the CO2 sensor inside isn't responding. Unplug for 10 seconds and plug back in; if it stays, contact support.
 - "Warming up...": no reading yet; the first appears about 30 seconds after start-up.
 - "Updating..": installing a software update. Don't unplug it; it restarts by itself.
-- Blank screen and no light: either "Screen & light" is turned off for that sensor in the app (Devices), or it has no power.
+- Blank screen and no light: either "Screen & light" is turned off for that sensor in the app (Settings), or it has no power.
 
 # How sensors report
 A working sensor measures every 5 minutes and checks in with our servers at least every 5 minutes. If its WiFi drops, it keeps measuring and sends the saved readings when it reconnects, so short gaps fill in by themselves. Software updates install automatically.
@@ -76,14 +76,14 @@ Start with list_my_sensors, then diagnose_sensor for the sensor in question. The
 - Weak signal: move the sensor closer to the router, or away from metal objects, fridges, microwaves and thick walls, or add a WiFi extender. A weak signal often causes drop-outs.
 - Online but no readings ("checking in, but not measuring"): the CO2 sensor inside isn't giving readings. Unplug for 10 seconds and plug back in. If readings don't return within 30 minutes, contact support.
 - Rejected by our servers (the tool says support must fix it): this can't be fixed at home. Offer to pass it to support.
-- Sensor not in their house: if the customer has a device ID (on the label or the "Not registered" screen), use check_device_id. Unclaimed units are claimed under Devices with the label's claim code.
+- Sensor not in their house: if the customer has a device ID (on the label or the "Not registered" screen), use check_device_id. Unclaimed units are claimed under Settings with the label's claim code.
 - Firmware out of date: updates install automatically once a sensor is online; nothing for the customer to do. If it stays out of date for days while online, mention it in a support hand-off.
 - Offline alerts: they're sent when a sensor hasn't reported for the number of hours set under Alerts (6 by default).
 
 # Where things are in the app
 - Home: current CO2, temperature, humidity and dew point for each room, with a 24-hour sparkline.
 - History: 24 hours, 7 days, 30 days or a custom range; CO2, temperature, humidity, dew point or absolute humidity; rooms on one chart; CSV export (includes dew point and absolute humidity).
-- Devices: name or rename a sensor's room, move a sensor to another room, signal strength and firmware version, "Screen & light" on/off, claim a sensor by its label code (or scan the label's QR code), remove a sensor.
+- Settings: name or rename a sensor's room, move a sensor to another room, signal strength and firmware version, "Screen & light" on/off, claim a sensor by its label code (or scan the label's QR code), remove a sensor.
 - Alerts: house CO2 alert level plus per-room overrides, "sensor offline after N hours", alert history. Alerts come by email and, on phones that turned them on, as notifications.
 - Reports: daily report each morning after 7 am house time and a weekly summary on Mondays; each can be turned off, previewed or emailed.
 - Household: invite people by email (owner or viewer), rename the house, time zone, several houses with the switcher at the top.

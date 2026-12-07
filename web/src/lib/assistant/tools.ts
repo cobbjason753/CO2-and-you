@@ -331,7 +331,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolCtx, now = 
             last_co2_band: d.last_co2 != null ? BAND_LABEL[co2Band(d.last_co2)!] : null,
           }
         }),
-        note: devices.length === 0 ? 'No sensors are in this house yet. Ordered sensors are added when they ship; others are claimed under Devices with the label code.' : undefined,
+        note: devices.length === 0 ? 'No sensors are in this house yet. Ordered sensors are added when they ship; others are claimed under Settings with the label code.' : undefined,
       })
     }
     case 'diagnose_sensor': {
@@ -406,7 +406,7 @@ export async function runTool(name: string, input: unknown, ctx: ToolCtx, now = 
           device_id: id,
           result: 'not_linked',
           reaching_our_servers: dev.last_seen_at ? `yes, last ${ago(minutesSince(dev.last_seen_at, now))}` : 'not yet',
-          meaning: 'Registered but not in anyone\'s house. A house owner adds it under Devices with the claim code printed on its label (or by scanning the label\'s QR code). No label? Offer support.',
+          meaning: 'Registered but not in anyone\'s house. A house owner adds it under Settings with the claim code printed on its label (or by scanning the label\'s QR code). No label? Offer support.',
         })
       const unknown = await one<{ last_seen_at: Date }>('SELECT last_seen_at FROM unknown_devices WHERE device_id = $1', [id])
       if (unknown) return json({ device_id: id, result: 'not_registered', meaning: `It tried to connect (${ago(minutesSince(unknown.last_seen_at, now))}) but it isn't registered with us. Only staff can fix this. Offer support.` })

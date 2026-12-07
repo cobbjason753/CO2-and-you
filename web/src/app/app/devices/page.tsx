@@ -6,7 +6,7 @@ import { ActionForm } from '@/components/forms'
 import { ToggleSwitch } from '@/components/portal/toggle'
 import { nameDevice, moveDevice, removeDevice, claim, renameRoom, deleteRoom, setDisplay } from '../actions'
 
-export const metadata = { title: 'Devices' }
+export const metadata = { title: 'Settings' }
 
 export default async function DevicesPage({ searchParams }: { searchParams: Promise<{ code?: string; claimed?: string }> }) {
   const sp = await searchParams
@@ -26,7 +26,7 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Devices" sub={`Sensors in ${house.name}`} />
+      <PageHeader title="Settings" sub={`Sensors in ${house.name}`} />
       {sp.claimed && <Notice tone="ok">Sensor added. Give it a room name below.</Notice>}
       {!isOwner && <Notice>You&apos;re a viewer in this house, so you can see devices but not change them.</Notice>}
 

@@ -120,7 +120,7 @@ export default async function Dashboard() {
 
       {unnamed.length > 0 && isOwner && (
         <Card title="Name your new sensor" className="border-brand/40">
-          <p className="mb-3 text-sm text-muted">Tell us which room each sensor is in. You can change it any time under Devices.</p>
+          <p className="mb-3 text-sm text-muted">Tell us which room each sensor is in. You can change it any time under Settings.</p>
           <div className="space-y-3">
             {unnamed.map((d) => (
               <ActionForm key={d.id} action={nameDevice} submit="Save" inline size="sm">

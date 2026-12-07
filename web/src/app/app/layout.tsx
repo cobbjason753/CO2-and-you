@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic'
 const DESKTOP: NavItem[] = [
   { href: '/app', label: 'Home' },
   { href: '/app/history', label: 'History' },
-  { href: '/app/devices', label: 'Devices' },
+  { href: '/app/devices', label: 'Settings' },
   { href: '/app/alerts', label: 'Alerts' },
   { href: '/app/reports', label: 'Reports' },
   { href: '/app/household', label: 'Household' },
@@ -24,7 +24,7 @@ const DESKTOP: NavItem[] = [
 const PHONE: NavItem[] = [
   { href: '/app', label: 'Home', icon: 'home' },
   { href: '/app/history', label: 'History', icon: 'history' },
-  { href: '/app/devices', label: 'Devices', icon: 'devices' },
+  { href: '/app/devices', label: 'Settings', icon: 'settings' },
   { href: '/app/alerts', label: 'Alerts', icon: 'alerts' },
   { href: '/app/more', label: 'More', icon: 'more' },
 ]
