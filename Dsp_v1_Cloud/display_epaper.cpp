@@ -25,19 +25,21 @@ static bool asleep = false;
 static String lastKey;           // what is on the glass now ("" = unknown, force a redraw)
 static int partialCount = 0;
 static bool needFull = true;     // first draw after power-up / wake must be a full refresh
+static bool checked = false;     // printed the CP4 screen-check line yet
 
 static const int W = 250;        // landscape (rotation 1)
 static const int H = 122;
 
 bool displayBegin() {
   SPI.begin(EPD_PIN_SCK, -1, EPD_PIN_MOSI, EPD_PIN_CS);
-  // 115200 = GxEPD2 prints its own busy/refresh timings on the serial console (diagnostics)
-  epd.init(115200, true, 2, false, SPI, SPISettings(4000000, MSBFIRST, SPI_MODE0));
+  epd.init(0, true, 2, false, SPI, SPISettings(4000000, MSBFIRST, SPI_MODE0));
   epd.setRotation(1);
   epd.setTextColor(GxEPD_BLACK);
   epd.setTextWrap(false);
   epdOK = true;   // e-paper has no "are you there" query; a missing panel just stays blank
-  Serial.printf("CP4: e-paper init (2.13in 250x122). Pins CLK=%d DIN=%d CS=%d DC=%d RST=%d BUSY=%d\n",
+  // The "CP4: e-paper found / NOT found" line (read by the Flash & register page) comes from the
+  // first full refresh: a connected panel holds BUSY for ~2-3 s, a missing one doesn't.
+  Serial.printf("EPD: init 2.13in 250x122. Pins CLK=%d DIN=%d CS=%d DC=%d RST=%d BUSY=%d\n",
                 EPD_PIN_SCK, EPD_PIN_MOSI, EPD_PIN_CS, EPD_PIN_DC, EPD_PIN_RST, EPD_PIN_BUSY);
   Serial.printf("EPD: BUSY pin reads %d at idle (0 expected)\n", digitalRead(EPD_PIN_BUSY));
   return epdOK;
@@ -60,8 +62,12 @@ static void push() {
   }
   unsigned long ms = millis() - t0;
   // A real panel holds BUSY high for ~2 s on a full refresh, ~0.3 s on a partial one.
-  Serial.printf("EPD: %s refresh took %lu ms%s\n", full ? "full" : "partial", ms,
-                (full && ms < 500) ? "  <-- too fast: panel is not responding (check VCC/GND/RST/BUSY wiring)" : "");
+  Serial.printf("EPD: %s refresh took %lu ms\n", full ? "full" : "partial", ms);
+  if (full && !checked) {
+    checked = true;
+    if (ms >= 500) Serial.println("CP4: e-paper found");
+    else Serial.println("CP4: e-paper NOT found (no response: check VCC/GND/RST/BUSY wiring)");
+  }
 }
 
 // Returns false if this exact screen is already showing.
