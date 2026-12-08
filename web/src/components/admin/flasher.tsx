@@ -21,6 +21,9 @@ const STEP_TEXT: Record<Step, string> = {
   error: 'Stopped',
 }
 
+/** Firmware choice for the experimental e-ink build (served by /api/admin/factory-image?v=epaper). */
+const EINK = 'epaper'
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Same physical board after it restarts: native-USB boards disappear and come back as a new port object. */
@@ -37,10 +40,11 @@ export function Flasher({
   register,
 }: {
   versions: { version: number; stage: string }[]
-  register: (input: { deviceId: string; secret: string; fw: number | null; sensorFound: boolean; screenFound: boolean; sensorDetail?: string; notes?: string }) => Promise<FlashResult>
+  register: (input: { deviceId: string; secret: string; fw: number | null; sensorFound: boolean; screenFound: boolean; screenType?: string; sensorDetail?: string; notes?: string }) => Promise<FlashResult>
 }) {
   const [supported, setSupported] = useState<boolean | null>(null)
-  const [version, setVersion] = useState<number | null>(versions[0]?.version ?? null)
+  // A release number ("12") or EINK for the experimental e-ink build
+  const [choice, setChoice] = useState<string>(versions[0] ? String(versions[0].version) : '')
   const [notes, setNotes] = useState('')
   const [step, setStep] = useState<Step>('idle')
   const [progress, setProgress] = useState(0)
@@ -124,6 +128,21 @@ export function Flasher({
     return info
   }
 
+  /** What gets registered for a board; e-ink test boards are marked in the batch notes. */
+  function registration(info: BootInfo) {
+    const isEink = info.screenType === 'epaper'
+    return {
+      deviceId: info.deviceId!,
+      secret: info.secret!,
+      fw: info.fw,
+      sensorFound: info.sensorFound,
+      screenFound: info.screenFound,
+      screenType: info.screenType ?? undefined,
+      sensorDetail: info.sensorTest?.detail,
+      notes: isEink ? ['E-ink test build', notes.trim()].filter(Boolean).join(' · ') : notes,
+    }
+  }
+
   async function flash() {
     setError('')
     setResult(null)
@@ -142,7 +161,7 @@ export function Flasher({
     let transport: InstanceType<typeof Transport> | null = null
     try {
       setStep('downloading')
-      const res = await fetch(`/api/admin/factory-image?v=${version}`)
+      const res = await fetch(`/api/admin/factory-image?v=${encodeURIComponent(choice)}`)
       if (!res.ok) throw new Error(await res.text())
       const image = new Uint8Array(await res.arrayBuffer())
 
@@ -178,7 +197,7 @@ export function Flasher({
       } catch {}
 
       setStep('registering')
-      const r = await register({ deviceId: info.deviceId!, secret: info.secret!, fw: info.fw, sensorFound: info.sensorFound, screenFound: info.screenFound, sensorDetail: info.sensorTest?.detail, notes })
+      const r = await register(registration(info))
       setResult(r)
       if (!r.ok) throw new Error(r.error)
       setCount((n) => n + 1)
@@ -210,7 +229,7 @@ export function Flasher({
         await port.close()
       } catch {}
       setStep('registering')
-      const r = await register({ deviceId: info.deviceId!, secret: info.secret!, fw: info.fw, sensorFound: info.sensorFound, screenFound: info.screenFound, sensorDetail: info.sensorTest?.detail, notes })
+      const r = await register(registration(info))
       setResult(r)
       if (!r.ok) throw new Error(r.error)
       setCount((n) => n + 1)
@@ -236,22 +255,32 @@ export function Flasher({
       <div className="no-print flex flex-wrap items-end gap-3">
         <label className="text-sm">
           <span className="mb-1 block font-medium">Firmware</span>
-          <select value={version ?? ''} onChange={(e) => setVersion(Number(e.target.value))} disabled={busy} className="rounded-xl border border-line bg-surface px-3 py-2.5">
+          <select value={choice} onChange={(e) => setChoice(e.target.value)} disabled={busy} className="rounded-xl border border-line bg-surface px-3 py-2.5">
             {versions.map((v) => (
-              <option key={v.version} value={v.version}>
+              <option key={v.version} value={String(v.version)}>
                 v{v.version} ({v.stage})
               </option>
             ))}
+            <option value={EINK}>E-ink test build (experimental)</option>
           </select>
         </label>
         <label className="min-w-48 flex-1 text-sm">
           <span className="mb-1 block font-medium">Batch notes (optional)</span>
           <input value={notes} onChange={(e) => setNotes(e.target.value)} disabled={busy} placeholder="e.g. JLCPCB batch 2026-12" className="block w-full rounded-xl border border-line bg-surface px-3 py-2.5" />
         </label>
-        <button type="button" onClick={flash} disabled={busy || !version} className={buttonClass('primary')}>
+        <button type="button" onClick={flash} disabled={busy || !choice} className={buttonClass('primary')}>
           {step === 'done' ? 'Flash next board' : 'Flash a board'}
         </button>
       </div>
+
+      {choice === EINK && (
+        <p className="no-print rounded-xl border border-fair/40 bg-fair-soft px-4 py-3 text-sm">
+          <b>E-ink test build:</b> the newest firmware with the 2.13″ e-ink display in place of the OLED, built from the <code>display-experiment</code> branch.
+          Wire the e-ink HAT&apos;s 8-pin connector to GPIO <b>12</b> CLK, <b>11</b> DIN, <b>10</b> CS, <b>13</b> DC, <b>14</b> RST, <b>21</b> BUSY, 3V3 and GND (on the LAFVIN cable,{' '}
+          <b>black is VCC and red is GND</b>). These boards ignore over-the-air updates, so they stay on this build until flashed again, and they&apos;re marked
+          “E-ink test build” in their batch notes.
+        </p>
+      )}
 
       {step !== 'idle' && (
         <div className="no-print rounded-xl border border-line bg-surface-2 p-4">
@@ -282,7 +311,7 @@ export function Flasher({
                       ? 'measuring…'
                       : '…'}
               </dd>
-              <dt className="text-muted">Screen (0x3C)</dt>
+              <dt className="text-muted">{boot.screenType === 'epaper' ? 'Screen (e-ink)' : 'Screen (0x3C)'}</dt>
               <dd className={boot.screen !== null ? (boot.screenFound ? 'text-good' : 'font-semibold text-danger') : ''}>{boot.screen !== null ? (boot.screenFound ? '✓ found' : '✕ not found') : '…'}</dd>
             </dl>
           )}

@@ -1,7 +1,8 @@
 // Parses the firmware's start-up log over USB serial (shared by the browser flasher and tests).
 // Order the firmware prints things in: "Device ID: …", "Firmware vN", "PROVISION: <id> <key>",
 // the I2C scan ("found device at 0x62" = SCD4x CO2 sensor, "0x3C" = OLED screen), "I2C scan done",
-// then "CP4: OLED found" / "CP4: OLED NOT found", and (firmware v12+) a real CO2 measurement:
+// then "CP4: OLED found" / "CP4: OLED NOT found" (or, on the e-ink test build, "CP4: e-paper found" /
+// "CP4: e-paper NOT found" from its first screen refresh), and (firmware v12+) a real CO2 measurement:
 // "SENSORTEST: ok co2=612 temp=21.3 hum=44.0" or "SENSORTEST: fail (…)". All of it comes before
 // Wi-Fi, so a freshly flashed board with no Wi-Fi saved still reports everything.
 
@@ -17,7 +18,8 @@ export type BootInfo = {
   fw: number | null
   i2c: number[]
   scanDone: boolean
-  screen: boolean | null // from "CP4: OLED (NOT) found"
+  screen: boolean | null // from "CP4: OLED (NOT) found" or "CP4: e-paper (NOT) found"
+  screenType: 'oled' | 'epaper' | null
   sensorTest: { ok: boolean; co2: number | null; detail: string } | null
   sensorFound: boolean // v12+: measured CO2; older: answers on I2C
   screenFound: boolean
@@ -31,6 +33,7 @@ export function parseBootLog(text: string): BootInfo {
   const i2c = new Set<number>()
   let scanDone = false
   let screen: boolean | null = null
+  let screenType: BootInfo['screenType'] = null
   let sensorTest: BootInfo['sensorTest'] = null
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim()
@@ -45,11 +48,14 @@ export function parseBootLog(text: string): BootInfo {
     else if ((m = line.match(/^SENSORTEST:\s*(ok|fail)\b\s*(.*)$/))) {
       const co2 = m[2].match(/co2=(\d+)/)
       sensorTest = { ok: m[1] === 'ok', co2: co2 ? Number(co2[1]) : null, detail: m[2].trim() }
-    } else if (/^CP4: OLED NOT found/.test(line)) screen = false
-    else if (/^CP4: OLED found/.test(line)) screen = true
+    } else if ((m = line.match(/^CP4: (OLED|e-paper) (NOT )?found/))) {
+      screen = !m[2]
+      screenType = m[1] === 'OLED' ? 'oled' : 'epaper'
+    }
   }
   const needsTest = (fw ?? 0) >= SENSORTEST_FROM_FW
   const sensorFound = sensorTest ? sensorTest.ok : !needsTest && i2c.has(CO2_SENSOR_ADDR)
+  // The e-ink screen is on SPI, so it never shows up in the I2C scan; only its own line counts.
   const screenFound = screen ?? i2c.has(SCREEN_ADDR)
   return {
     deviceId,
@@ -58,6 +64,7 @@ export function parseBootLog(text: string): BootInfo {
     i2c: [...i2c].sort((a, b) => a - b),
     scanDone,
     screen,
+    screenType,
     sensorTest,
     sensorFound,
     screenFound,
