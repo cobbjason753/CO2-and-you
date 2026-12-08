@@ -61,3 +61,31 @@ describe('v12 sensor self-test', () => {
     expect(parseBootLog(LOG)).toMatchObject({ complete: true, sensorFound: true, sensorTest: null })
   })
 })
+
+describe('e-ink test build', () => {
+  // The e-ink build prints its own screen check (from the first refresh); the screen is on SPI,
+  // so 0x3C never appears in the I2C scan.
+  const eink = LOG.replace('Firmware v11', 'Firmware v12')
+    .replace('  found device at 0x3C\n', '')
+    .replace('CP4: OLED found\nCP5: past OLED block', 'EPD: init 2.13in 250x122\nEPD: full refresh took 6630 ms\nCP4: e-paper found\nCP5: past display block')
+    .concat('\nSENSORTEST: ok co2=741 temp=21.0 hum=51.7 (4774 ms)\n')
+
+  it('passes the screen check from the e-paper line and records the screen type', () => {
+    const b = parseBootLog(eink)
+    expect(b).toMatchObject({ fw: 12, screen: true, screenType: 'epaper', screenFound: true, sensorFound: true, complete: true })
+    expect(b.i2c).toEqual([0x62])
+  })
+
+  it('fails the screen check when the panel does not respond', () => {
+    const b = parseBootLog(eink.replace('CP4: e-paper found', 'CP4: e-paper NOT found (no response: check VCC/GND/RST/BUSY wiring)'))
+    expect(b).toMatchObject({ screen: false, screenType: 'epaper', screenFound: false, complete: true })
+  })
+
+  it('is incomplete until the e-paper check has been printed', () => {
+    expect(parseBootLog(eink.split('CP4')[0]).complete).toBe(false)
+  })
+
+  it('marks OLED boards as oled', () => {
+    expect(parseBootLog(LOG).screenType).toBe('oled')
+  })
+})
