@@ -20,8 +20,8 @@ export default async function FlashPage() {
       />
       <Card className="no-print">
         <ol className="list-decimal space-y-1 pl-5 text-sm">
-          <li>Use <b>Chrome or Edge</b> on a computer. Plug the board in with a USB <b>data</b> cable.</li>
-          <li>Click <b>Flash a board</b> and pick the board&apos;s port (usually “USB JTAG/serial debug unit”, or CP210x / CH340 on boards with a separate USB chip).</li>
+          <li>Use <b>Chrome or Edge</b> on a computer. Plug the board in with a USB <b>data</b> cable, into the ESP32&apos;s own USB port: on dev boards with two USB-C ports, the one labelled <b>USB</b>, not COM/UART.</li>
+          <li>Click <b>Flash a board</b> and pick the board&apos;s port, <b>“USB JTAG/serial debug unit”</b>. Not a CH340 / CH343 / CP210x port: the board&apos;s start-up report (ID, key, test results) only comes out on its own USB.</li>
           <li>Wait for “Done”. The board is wiped, flashed, restarted and checked: its <b>CO2 sensor</b> must give a real measurement (firmware v12 and later) and its <b>screen</b> must be found to pass.</li>
           <li>Print the label, stick it on the board and box, unplug, next board.</li>
         </ol>

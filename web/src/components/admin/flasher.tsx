@@ -24,6 +24,18 @@ const STEP_TEXT: Record<Step, string> = {
 /** Firmware choice for the experimental e-ink build (served by /api/admin/factory-image?v=epaper). */
 const EINK = 'epaper'
 
+/**
+ * The ESP32-S3's own USB (Espressif's vendor ID). The firmware prints its ID, key and test results
+ * there. Dev boards also have a second USB-C port with a USB-serial chip (CH340/CH343, CP210x…):
+ * flashing works through it, but it only carries the chip's low-level boot messages, so the
+ * start-up log the flasher needs never arrives.
+ */
+const NATIVE_USB_VID = 0x303a
+const WRONG_PORT =
+  'This is the board’s UART/COM port (its USB-serial chip), not the ESP32’s own USB. The firmware reports its ID and key on the other port, so it can’t be registered from this one. Move the cable to the board’s other USB-C port (usually labelled “USB”, not “COM”), then click Flash a board again.'
+
+const isNative = (p: SerialPort) => p.getInfo().usbVendorId === NATIVE_USB_VID
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Same physical board after it restarts: native-USB boards disappear and come back as a new port object. */
@@ -124,6 +136,8 @@ export function Flasher({
       }
     }
     const info = parseBootLog(text)
+    // Chip boot messages but nothing from the firmware itself: listening on the wrong port.
+    if (!info.complete && /ESP-ROM/.test(text) && !info.deviceId) throw new Error(WRONG_PORT)
     if (!info.complete) throw new Error('Didn’t get the board’s ID and key from its start-up log. Press RST on the board and use “Read again”.')
     return info
   }
@@ -157,6 +171,12 @@ export function Flasher({
       return // user closed the picker
     }
     const { usbVendorId: vid, usbProductId: pid } = port.getInfo()
+    // Check before the minute-long erase, not after it.
+    if (vid !== undefined && vid !== NATIVE_USB_VID) {
+      setError(WRONG_PORT)
+      setStep('error')
+      return
+    }
     const { ESPLoader, Transport } = await import('esptool-js')
     let transport: InstanceType<typeof Transport> | null = null
     try {
@@ -218,9 +238,15 @@ export function Flasher({
   async function readAgain() {
     setError('')
     setHint('Press the board’s RST button now.')
+    // Prefer the ESP32's own USB among ports already allowed (a COM port may be allowed too).
     const ports = await navigator.serial.getPorts()
-    const port = ports[0] ?? (await navigator.serial.requestPort().catch(() => null))
+    const port = ports.find(isNative) ?? (await navigator.serial.requestPort().catch(() => null))
     if (!port) return
+    if (!isNative(port) && port.getInfo().usbVendorId !== undefined) {
+      setError(WRONG_PORT)
+      setStep('error')
+      return
+    }
     const { usbVendorId: vid, usbProductId: pid } = port.getInfo()
     try {
       setStep('reading')
