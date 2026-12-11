@@ -26,14 +26,15 @@ static String lastKey;           // what is on the glass now ("" = unknown, forc
 static int partialCount = 0;
 static bool needFull = true;     // first draw after power-up / wake must be a full refresh
 static bool checked = false;     // printed the CP4 screen-check line yet
+static unsigned long lastFullMs = 0;   // millis() of the last full refresh
 
-static const int W = 250;        // landscape (rotation 1)
+static const int W = 250;        // landscape (rotation 3)
 static const int H = 122;
 
 bool displayBegin() {
   SPI.begin(EPD_PIN_SCK, -1, EPD_PIN_MOSI, EPD_PIN_CS);
   epd.init(0, true, 2, false, SPI, SPISettings(4000000, MSBFIRST, SPI_MODE0));
-  epd.setRotation(1);
+  epd.setRotation(3);   // landscape, turned 180 from rotation 1 to match how the panel sits in the case
   epd.setTextColor(GxEPD_BLACK);
   epd.setTextWrap(false);
   epdOK = true;   // e-paper has no "are you there" query; a missing panel just stays blank
@@ -50,11 +51,13 @@ bool displayReady() { return epdOK; }
 // ---- helpers ----
 static void push() {
   unsigned long t0 = millis();
-  bool full = needFull || partialCount >= EPD_FULL_REFRESH_EVERY;
+  bool full = needFull || partialCount >= EPD_FULL_REFRESH_EVERY ||
+              millis() - lastFullMs >= EPD_FULL_REFRESH_MS;
   if (full) {
     epd.display(false);          // full refresh (also powers the panel off)
     partialCount = 0;
     needFull = false;
+    lastFullMs = millis();
   } else {
     epd.display(true);           // partial refresh
     epd.powerOff();              // panel keeps the image; saves power and heat near the sensor
@@ -75,6 +78,10 @@ static bool beginScreen(const String& key) {
   if (!epdOK) return false;
   if (asleep) displayWake();
   if (key == lastKey) return false;
+  // A partial refresh only nudges changed pixels, so going from one kind of screen to another
+  // (e.g. the QR setup screen to the dashboard) leaves a ghost of the old one. The first
+  // character of the key is the screen type: when it changes, do a full refresh instead.
+  if (lastKey.length() == 0 || key.charAt(0) != lastKey.charAt(0)) needFull = true;
   lastKey = key;
   epd.setFullWindow();
   epd.fillScreen(GxEPD_WHITE);
@@ -170,8 +177,10 @@ void displayDashboard(const DashState& s) {
   linkFooter(s, footer, sizeof(footer));
   int co2 = (int)lroundf(s.co2);
   char key[160];
-  snprintf(key, sizeof(key), "D|%d|%d|%d|%.1f|%d|%s|%s",
-           s.sensorOK, s.hasReading, co2, s.tempF, (int)lroundf(s.hum), s.name, footer);
+  // CO2 is drawn exactly, but only redrawn when it moves into a new 10 ppm step, so the panel
+  // gets fewer partial updates (and less ghosting) while the reading drifts by a few ppm.
+  snprintf(key, sizeof(key), "D|%d|%d|%d|%s|%.1f|%d|%s|%s",
+           s.sensorOK, s.hasReading, (co2 + 5) / 10, co2Level(co2), s.tempF, (int)lroundf(s.hum), s.name, footer);
   if (!beginScreen(key)) return;
 
   drawHeader(s.name);

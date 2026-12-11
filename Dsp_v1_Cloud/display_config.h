@@ -50,3 +50,6 @@
 
 // Partial refreshes are fast (~0.3 s) but leave faint ghosting; do a full refresh this often.
 #define EPD_FULL_REFRESH_EVERY 15
+// ...and at least this often (ms) when the screen changes, so a slowly changing dashboard
+// still gets cleaned. A change of screen type (setup -> dashboard etc.) always refreshes fully.
+#define EPD_FULL_REFRESH_MS (60UL * 60UL * 1000UL)
