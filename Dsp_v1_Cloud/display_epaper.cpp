@@ -14,6 +14,7 @@
 #include <SPI.h>
 #include <GxEPD2_BW.h>
 #include <Fonts/FreeSans9pt7b.h>
+#include <Fonts/FreeSansBold9pt7b.h>
 #include <Fonts/FreeSansBold12pt7b.h>
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <qrcode.h>          // QR generator built into the ESP32 core (ESP-IDF)
@@ -259,28 +260,51 @@ static void drawQr(esp_qrcode_handle_t qr) {
         epd.fillRect(ox + x * scale, oy + y * scale, scale, scale, GxEPD_BLACK);
 }
 
+// Prints s at (x, baseline) in the largest font that fits maxW, starting from fonts[first];
+// the built-in font is the last resort.
+static void printFit(const char* s, int x, int baselineY, int maxW, int first = 0) {
+  static const GFXfont* fonts[] = { &FreeSansBold12pt7b, &FreeSansBold9pt7b, &FreeSans9pt7b };
+  for (int i = first; i < 3; i++) {
+    epd.setFont(fonts[i]);
+    int16_t x1, y1; uint16_t w, h;
+    epd.getTextBounds(s, 0, 0, &x1, &y1, &w, &h);
+    if ((int)w <= maxW) {
+      epd.setCursor(x - x1, baselineY);
+      epd.print(s);
+      return;
+    }
+  }
+  printSmall(s, x, baselineY - 8);
+}
+
 void displaySetup(bool qrPhase, const char* apName, const char* apPassword) {
   (void)qrPhase;   // everything fits on one screen; no need to alternate (and re-flash) every 8 s
   if (!beginScreen(String("S|") + apName + "|" + apPassword)) return;
 
-  // Standard WiFi QR format, understood by the iPhone and Android camera apps
+  // Left: QR in the standard WiFi format, understood by the iPhone and Android camera apps
+  printSmall("Scan to set up", 4, 2);
   char payload[80];
   snprintf(payload, sizeof(payload), "WIFI:T:WPA;S:%s;P:%s;;", apName, apPassword);
   qrX = 0; qrY = 14; qrBox = 96;
   esp_qrcode_config_t cfg = { drawQr, 3, ESP_QRCODE_ECC_LOW };   // version 3 = 29x29 -> 87 px at 3x
   esp_qrcode_generate(&cfg, payload);
+  epd.drawFastVLine(98, 4, H - 8, GxEPD_BLACK);
 
-  const int tx = 102;
-  epd.setFont(&FreeSansBold12pt7b);
-  epd.setCursor(tx, 22);
-  epd.print("SETUP");
-  printSmall("Scan with your phone", tx, 32);
-  printSmall("camera, or join WiFi:", tx, 42);
-  printSmall(apName, tx, 56);
-  printSmall("Password:", tx, 70);
-  printSmall(apPassword, tx, 80);
-  printSmall("Then open", tx, 96);
-  printSmall("192.168.4.1", tx, 106);
+  // Right: the same details in large type, for typing them in by hand. The network name is
+  // split like on the OLED ("CO2AndYou-" / "1A2B"): in one piece it is too wide for large type.
+  const int tx = 101, tw = W - tx - 2;
+  printSmall("No camera? Join WiFi:", tx, 0);
+  char prefix[16];
+  size_t dash = strlen(apName);
+  const char* d = strrchr(apName, '-');
+  if (d) dash = (size_t)(d - apName) + 1;
+  snprintf(prefix, sizeof(prefix), "%.*s", (int)min(dash, sizeof(prefix) - 1), apName);
+  printFit(prefix, tx, 24, tw, 1);   // 9 pt: the part that never changes
+  printFit(apName + strlen(prefix), tx, 44, tw);
+  printSmall("Password:", tx, 48);
+  printFit(apPassword, tx, 75, tw);
+  printSmall("If no page opens, go to:", tx, 84);
+  printFit("192.168.4.1", tx, 112, tw);
   push();
 }
 
