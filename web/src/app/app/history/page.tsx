@@ -18,7 +18,6 @@ type SP = { range?: string; from?: string; to?: string; metric?: string; rooms?:
 const METRICS = { co2: 'CO2', temp: 'Temperature', humidity: 'Humidity', dew: 'Dew point', abs: 'Absolute humidity', aqi: 'Outdoor AQI' } as const
 
 const METRIC_NOTES: Partial<Record<keyof typeof METRICS, string>> = {
-  dew: 'The temperature at which moisture in the air would condense. In cold weather, windows and outside walls colder than this get wet, which can lead to mold. The dashed line is a typical cold-window temperature.',
   aqi: 'The US Air Quality Index from EPA AirNow monitors near your ZIP code: the higher of fine particles (PM2.5) and ozone. Under 50 is good; over 100 (the red dashed line, when the chart reaches it) is unhealthy for sensitive groups. When it\u2019s high, airing out a room trades better CO2 for worse particles, so close windows and run a filter if you have one.',
   abs: 'How much water the air actually holds, in grams per cubic metre. Unlike relative humidity it doesn\u2019t change when a room warms up or cools down, so it shows whether moisture is really being added (showers, cooking, drying laundry) or removed (ventilation).',
 }
@@ -169,6 +168,19 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
             refLine={metric === 'co2' ? 1000 : metric === 'aqi' ? 100 : metric === 'dew' ? Math.round(tempOut(COLD_SURFACE_DEW_C)) : undefined}
           />
           {METRIC_NOTES[metric] && <p className="mt-2 text-xs text-muted">{METRIC_NOTES[metric]}</p>}
+          {metric === 'dew' && (
+            <p className="mt-2 text-xs text-muted">
+              <b>Dew point</b> is the temperature at which moisture in the air turns into water. The higher it is, the more moisture the air holds.{' '}
+              <b>Red dashed line:</b> a typical cold-window surface temperature (about {Math.round(tempOut(COLD_SURFACE_DEW_C))}°{user.temp_unit}). If a room&apos;s line rises above it,
+              condensation can form on windows and outside walls, which can lead to mold.
+              {outsideLine.length > 0 && (
+                <>
+                  {' '}
+                  <b>Gray dashed line:</b> the outdoor dew point, from the nearest National Weather Service station (hourly).
+                </>
+              )}
+            </p>
+          )}
           {metric === 'aqi' && (
             <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
               {AQI_BANDS.map((b, i) => (
@@ -179,10 +191,10 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
               ))}
             </p>
           )}
-          {(metric === 'temp' || metric === 'dew' || metric === 'abs') && (
+          {(metric === 'temp' || metric === 'abs' || (metric === 'dew' && !outsideLine.length)) && (
             <p className="mt-2 text-xs text-muted">
               {outsideLine.length
-                ? 'Dashed line: outside, from the nearest National Weather Service station to your ZIP code (hourly).'
+                ? 'Gray dashed line: outside, from the nearest National Weather Service station to your ZIP code (hourly).'
                 : zip
                   ? 'No outside readings for this period yet. They\u2019re kept from when your area was first loaded, up to 7 days back.'
                   : <>Add your ZIP code under <Link href="/app/devices#location" className="text-brand">Settings</Link> to see the outside {metric === 'dew' ? 'dew point' : metric === 'abs' ? 'absolute humidity' : 'temperature'} here.</>}

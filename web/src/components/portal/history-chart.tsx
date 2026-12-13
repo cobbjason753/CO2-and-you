@@ -40,7 +40,7 @@ export function HistoryChart({ series, unit, tz, refLine }: { series: ChartSerie
         {},
         ...series.map((s, i) => ({
           label: s.name,
-          stroke: s.outside ? (dark ? '#cbd5e1' : '#475569') : PALETTE[i % PALETTE.length],
+          stroke: s.outside ? (dark ? '#9ca3af' : '#6b7280') : PALETTE[i % PALETTE.length],
           width: 2,
           dash: s.outside ? [6, 4] : undefined,
           // Room lines break where a sensor was offline; the hourly outdoor line joins the room timestamps in between.
