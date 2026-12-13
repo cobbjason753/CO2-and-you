@@ -52,6 +52,16 @@ In the app: dew point is on each room's card on Home; History has Dew point and 
 3. A setup page opens. Pick the home WiFi, enter its password and tap Save. Only 2.4 GHz networks work; 5 GHz-only networks won't connect. The screen shows "Setup complete! Connected to WiFi" when it worked.
 4. Within about 5 minutes the sensor appears in the app on Home as "Unnamed device". Give it a room name there or under Settings; the name then shows on the sensor's screen within 5 minutes.
 To change WiFi later (new router, new password, moved house): hold the button on the back for 5 seconds; the setup QR code comes back.
+
+# Setup page doesn't open after scanning (common on Android)
+Scanning the QR code only joins the phone to the sensor's setup WiFi ("CO2AndYou-…", no internet). Opening the setup page is up to the phone, and many Android phones don't do it on their own. It's almost never a fault in the sensor. Walk the customer through these in order, one or two at a time, and ask what they see:
+1. After scanning, some phones show a "Connect" button (or the network name to tap). It must be tapped.
+2. Many Android phones (Pixel and others) show a "Sign in to Wi-Fi network" notification instead of opening the page. Pull down the notification shade and tap it.
+3. If the phone says the network has no internet access and asks whether to stay connected, tap "Yes" / "Keep connection". Saying no, or waiting, drops the setup network. Samsung's "Switch to mobile data" (older phones: "Smart network switch") can do the same; turning mobile data off for a minute avoids it.
+4. Fallback that always works while the phone is on the setup WiFi: open http://192.168.4.1 in Chrome or any browser. The sensor's screen alternates between the QR code and a screen showing the network name, password and "Open 192.168.4.1". Type "http://" so the browser doesn't search for it instead.
+5. If 192.168.4.1 won't load: check the phone is still on the CO2AndYou- network (not back on home WiFi or mobile data); set Private DNS to "Automatic" (Settings > Network & internet > Private DNS; on Samsung, Connections > More connection settings > Private DNS), because a named provider such as dns.google or an ad blocker's stops the page being found; pause any VPN or ad-blocking app; turn mobile data off.
+6. Third-party QR apps and some older phones don't support WiFi QR codes: join the network by hand in WiFi settings with the name and password from the sensor's screen, then open http://192.168.4.1.
+The setup page lists networks the sensor can see; pick the home network (2.4 GHz only), enter its password, tap Save. If none of this works, offer to pass it to support with the phone model and Android version.
 Sensors ordered from CobSci are linked to the customer's house when they ship. A sensor from somewhere else (a gift, a store, a second-hand unit) is added under Settings with the claim code printed on its label, or by scanning the label's QR code.
 
 # What the sensor's screen means

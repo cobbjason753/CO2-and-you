@@ -80,6 +80,25 @@ export default async function HelpPage() {
           <li>A setup page opens. Pick your home WiFi, enter its password and tap Save. 2.4 GHz networks only.</li>
           <li>Within 5 minutes the sensor appears on your Home page as &quot;Unnamed device&quot;. Give it a room name there or under Settings — the name also shows on the sensor&apos;s screen.</li>
         </ol>
+        <div className="mt-3 rounded-xl border border-line bg-bg p-3 text-sm">
+          <p className="mb-1 font-semibold">Setup page didn&apos;t open?</p>
+          <p className="mb-2 text-muted">
+            Common on Android phones. Scanning the QR code only joins the sensor&apos;s setup WiFi; it&apos;s up to the phone to open the page.
+          </p>
+          <ol className="list-decimal space-y-1 pl-5">
+            <li>If the phone shows a <b>Connect</b> button after scanning, tap it.</li>
+            <li>Pull down your notifications and tap <b>Sign in to Wi-Fi network</b> if it&apos;s there.</li>
+            <li>If the phone says the network has no internet and asks whether to stay connected, tap <b>Yes</b> or <b>Keep connection</b>.</li>
+            <li>
+              Still nothing? Stay on the sensor&apos;s WiFi and open <b>http://192.168.4.1</b> in Chrome or your usual browser. (The sensor&apos;s screen
+              switches between the QR code and the network name, password and this address.)
+            </li>
+            <li>
+              If that page won&apos;t load either, turn off mobile data for a minute and set <b>Private DNS</b> to <b>Automatic</b> (Settings › Network &amp; internet, or
+              Connections › More connection settings on Samsung), pause any VPN or ad blocker, and try again.
+            </li>
+          </ol>
+        </div>
         <p className="mt-2 text-sm text-muted">Changed your WiFi? Hold the button on the back for 5 seconds to reopen setup.</p>
       </Card>
 
