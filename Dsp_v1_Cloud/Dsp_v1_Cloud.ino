@@ -5,8 +5,6 @@
 #include <LittleFS.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
-#include <Fonts/FreeSansBold12pt7b.h>   // large setup address (192.168.4.1)
-#include <Fonts/FreeSansBold9pt7b.h>
 //#include <Adafruit_NeoPixel.h>
 #include "SparkFun_SCD4x_Arduino_Library.h"
 #include "time.h"
@@ -943,46 +941,17 @@ void showSetupQrScreen() {
   display.display();
 }
 
-// Manual setup, in large text so it can be read and typed from across a desk. The 128x64 screen fits
-// 10 characters a line at double size, so it takes two screens: the network to join, then the address.
-void showSetupWifiScreen() {
+void showSetupTextScreen() {
   if (!oledOK) return;
   screenWake();
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
   display.setTextSize(1);
-  display.setCursor(0, 0);   display.print("No camera? Join WiFi:");
-  display.setTextSize(2);                                   // 12x16 px characters
-  display.setCursor(0, 10);  display.print("CO2AndYou-");   // apName is "CO2AndYou-" + 4 hex digits
-  display.setCursor(0, 27);  display.print(apName + 10);
-  display.setTextSize(1);
-  display.setCursor(56, 34); display.print("password:");
-  display.setTextSize(2);
-  display.setCursor(0, 47);  display.print(apPassword);   // 8 characters = 96 px
-  display.display();
-}
-
-void showSetupAddressScreen() {
-  if (!oledOK) return;
-  screenWake();
-  display.clearDisplay();
-  display.setTextColor(SSD1306_WHITE);
-  display.setTextSize(1);
-  display.setCursor(0, 0);   display.print("Then in your browser");
-  display.setCursor(0, 10);  display.print("open:");
-  // Proportional font: "192.168.4.1" is too wide for the built-in font at double size.
-  const char* addr = "192.168.4.1";
-  int16_t bx, by; uint16_t bw, bh;
-  display.setFont(&FreeSansBold12pt7b);
-  display.getTextBounds(addr, 0, 0, &bx, &by, &bw, &bh);
-  if (bw > SCREEN_WIDTH) {                                  // safety net; 12pt measures ~120 px
-    display.setFont(&FreeSansBold9pt7b);
-    display.getTextBounds(addr, 0, 0, &bx, &by, &bw, &bh);
-  }
-  display.setCursor((SCREEN_WIDTH - (int)bw) / 2 - bx, 40);  // baseline
-  display.print(addr);
-  display.setFont(NULL);
-  display.setCursor(0, 50);  display.print("if no page opened");
+  display.setCursor(0, 0);  display.println("No camera? Join WiFi:");
+  display.setCursor(0, 12); display.println(apName);
+  display.setCursor(0, 26); display.println("Password:");
+  display.setCursor(0, 36); display.println(apPassword);
+  display.setCursor(0, 52); display.println("Open 192.168.4.1");
   display.display();
 }
 
@@ -1023,10 +992,8 @@ void connectWiFiWithSetupPortal() {
   if (connected) return;
 
   Serial.printf("Setup portal open. WiFi: %s  Password: %s\n", apName, apPassword);
-  // Screens take turns: QR code, then the network and password, then the address to open.
-  const unsigned long SCREEN_MS[3] = {8000, 10000, 6000};
   unsigned long lastSwap = 0;
-  int screen = -1;
+  bool qrShown = false;
   while (true) {
     wm.process();
     otaTrialTick();
@@ -1047,12 +1014,10 @@ void connectWiFiWithSetupPortal() {
       ESP.restart();
     }
 
-    if (screen < 0 || millis() - lastSwap > SCREEN_MS[screen]) {
+    if (millis() - lastSwap > 8000 || lastSwap == 0) {
       lastSwap = millis();
-      screen = (screen + 1) % 3;
-      if (screen == 0) showSetupQrScreen();
-      else if (screen == 1) showSetupWifiScreen();
-      else showSetupAddressScreen();
+      qrShown = !qrShown;
+      if (qrShown) showSetupQrScreen(); else showSetupTextScreen();
     }
     delay(10);
   }
