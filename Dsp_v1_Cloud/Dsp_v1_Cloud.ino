@@ -53,16 +53,26 @@ bool enrolled = false;     // server has accepted our secret
 bool serverAnswered = false;   // an upload has succeeded at least once, so claimed/name are known
 int lastEnrollCode = 0;        // HTTP status of the last enroll attempt (404 = not registered)
 unsigned long lastEnrollAttempt = 0;
-bool uploadPending = false;    // readings waiting for a successful upload
-unsigned long lastUploadAttempt = 0;
+unsigned long lastUploadAttempt = 0;   // 0 = none yet
 const unsigned long API_TIMEOUT_MS   = 30000;   // first request after idle wakes the server and database
-const unsigned long ENROLL_RETRY_MS  = 60000;   // retry enrollment every minute until accepted
-const unsigned long UPLOAD_RETRY_MS  = 60000;   // retry a failed upload after a minute, not at the next sample
-// Check in with the server at least this often, even without new readings, so a unit whose
-// CO2 sensor has stopped is shown as "online, no readings" (not offline) and a new build is
-// kept as long as it can reach the server.
-const unsigned long HEARTBEAT_MS     = 5UL * 60UL * 1000UL;
-const unsigned long FIRST_CHECKIN_MS = 90UL * 1000UL;   // first check-in this soon after start-up
+const unsigned long ENROLL_RETRY_MS  = 60000;   // retry enrollment every minute (first 10 min after start-up)
+const unsigned long UPLOAD_RETRY_MS  = 30000;   // retry a failed upload after 30 s (inside the upload window)
+// ---- Upload schedule ----
+// The database sleeps when nothing talks to it and each request keeps it awake ~5 minutes, which
+// is what we pay for. So every device uploads at the same CLOCK times, :00 and :30 (UTC from NTP),
+// with all the readings measured since. One wake-up per half hour serves the whole fleet.
+// Each check-in also happens without new readings, so a unit whose CO2 sensor has stopped shows
+// as "online, no readings" (not offline). Readings stay buffered (24 h) until the server has them.
+const long UPLOAD_PERIOD_S = 30L * 60L;     // :00 and :30
+const long UPLOAD_WINDOW_S = 240;           // retry a failed upload only in the first 4 minutes
+const long UPLOAD_SPREAD_S = 60;            // each unit waits 0-59 s (from its MAC) so they don't all hit at once
+int uploadOffsetS = 0;
+long lastWindowDone = -1;                   // (epoch / UPLOAD_PERIOD_S) of the last window we uploaded in
+// After start-up the device checks in once straight away (setup: the customer is waiting to see it
+// appear; a fresh OTA build must prove it can reach the server), retrying for up to BOOT_GRACE_MS.
+const unsigned long FIRST_CHECKIN_MS = 90UL * 1000UL;
+const unsigned long BOOT_GRACE_MS    = 10UL * 60UL * 1000UL;
+bool bootCheckinOk = false;
 const unsigned long SENSOR_STALE_MS  = 15UL * 60UL * 1000UL;
 unsigned long lastServerOk = 0;        // millis() of the last 200 from the server
 unsigned long lastReadingMillis = 0;   // millis() of the last successful CO2 reading (0 = none yet)
@@ -83,7 +93,7 @@ Preferences devPrefs;
 
 // The server decides which build each device should run (staff roll releases out to a pilot
 // group first, then everyone) and offers it in the reply to an upload: version, URL, SHA-256.
-const unsigned long OTA_TRIAL_TIMEOUT  = 20UL * 60UL * 1000UL;       // new build must upload successfully within 20 min
+const unsigned long OTA_TRIAL_TIMEOUT  = 45UL * 60UL * 1000UL;       // new build must upload successfully within 45 min
 const int OTA_TRIAL_MAX_BOOTS = 3;                                    // ...and not reboot more than 3 times
 bool otaTrial = false;   // true while a freshly installed build is still proving itself
 Preferences otaPrefs;
@@ -143,6 +153,7 @@ void setup() {
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
   snprintf(DEVICE_ID, sizeof(DEVICE_ID), "esp32-%02X%02X%02X%02X%02X%02X",
            mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  uploadOffsetS = ((mac[4] << 8) | mac[5]) % UPLOAD_SPREAD_S;
   Serial.print("Device ID: ");
   Serial.println(DEVICE_ID);
   Serial.printf("Firmware v%d\n", FW_VERSION);
@@ -231,7 +242,6 @@ void setup() {
   // Take the first reading soon after start-up instead of a full interval later
   // (unsigned arithmetic, so this is safe even right after boot).
   lastSampleTime = millis() - sampleInterval + FIRST_SAMPLE_MS;
-  lastServerOk = millis() - HEARTBEAT_MS + FIRST_CHECKIN_MS;
   Serial.printf("BOOT: fw v%d, enrolled %s, OTA trial %s, skipped version %d, sensor %s, note \"%s\"\n",
                 FW_VERSION, enrolled ? "yes" : "no", otaTrial ? "yes" : "no", otaPrefs.getInt("badVer", 0),
                 sensorOK ? "found" : "MISSING", diagNote);
@@ -254,8 +264,7 @@ void loop() {
       writeIndex = (writeIndex + 1) % MAX_READINGS;
       if (readingCount < MAX_READINGS) readingCount++;
       saveHistoryToFlash();
-      Serial.println("Sample logged.");
-      sendReadings();
+      Serial.println("Sample logged.");   // uploaded at the next :00 / :30
     } else if (millis() - lastSensorLog >= 60000) {
       lastSensorLog = millis();
       Serial.printf("Sensor: no new CO2 measurement yet (last one %s)\n",
@@ -263,9 +272,9 @@ void loop() {
     }
   }
 
-  if (!enrolled && millis() - lastEnrollAttempt >= ENROLL_RETRY_MS) enrollWithServer();
-  if (uploadPending && millis() - lastUploadAttempt >= UPLOAD_RETRY_MS) sendReadings();
-  if (millis() - lastServerOk >= HEARTBEAT_MS && millis() - lastUploadAttempt >= UPLOAD_RETRY_MS) sendHeartbeat();
+  // Enrollment retries only right after start-up; later ones ride along with the scheduled uploads.
+  if (!enrolled && millis() < BOOT_GRACE_MS && millis() - lastEnrollAttempt >= ENROLL_RETRY_MS) enrollWithServer();
+  if (checkinDue()) postReadings();
 
   if (millis() - lastDisplaySwitch >= displayInterval) {
     lastDisplaySwitch = millis();
@@ -603,16 +612,22 @@ void enrollWithServer() {
 //   X-Signature = hex HMAC-SHA256(secret, DEVICE_ID + "\n" + X-Timestamp + "\n" + body)
 // The reply carries the name customers gave this device in the portal and, when staff have
 // rolled out a newer build to it, an OTA offer.
-void sendReadings() { postReadings(false); }
-void sendHeartbeat() { postReadings(true); }
-
-// heartbeat = check in even if there is nothing new to send.
-void postReadings(bool heartbeat) {
-  lastUploadAttempt = millis();
-  if (!heartbeat) {
-    uploadPending = readingCount > 0;
-    if (!uploadPending) return;
+// True when it's time to talk to the server: once soon after start-up, then once per window.
+bool checkinDue() {
+  if (lastUploadAttempt && millis() - lastUploadAttempt < UPLOAD_RETRY_MS) return false;
+  if (!bootCheckinOk && millis() >= FIRST_CHECKIN_MS && millis() < BOOT_GRACE_MS) return true;
+  time_t now;
+  time(&now);
+  if (now < 1700000000) {   // clock not set yet (NTP unreachable): plain half-hour timer
+    return millis() - lastServerOk >= (unsigned long)UPLOAD_PERIOD_S * 1000UL;
   }
+  long into = (long)(now % UPLOAD_PERIOD_S);
+  return (long)(now / UPLOAD_PERIOD_S) != lastWindowDone && into >= uploadOffsetS && into < UPLOAD_WINDOW_S;
+}
+
+// Sends every buffered reading not yet confirmed (none is fine: then it's a plain check-in).
+void postReadings() {
+  lastUploadAttempt = millis();
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("API: upload skipped (WiFi not connected); will retry");
     return;
@@ -640,10 +655,6 @@ void postReadings(bool heartbeat) {
     n++;
   }
   body += "]}";
-  if (n == 0 && !heartbeat) {
-    uploadPending = false;
-    return;
-  }
 
   time_t now;
   time(&now);
@@ -667,8 +678,9 @@ void postReadings(bool heartbeat) {
   http.end();
 
   if (code == 200) {
-    uploadPending = false;
     lastServerOk = millis();
+    bootCheckinOk = true;
+    if (now >= 1700000000) lastWindowDone = (long)(now / UPLOAD_PERIOD_S);
     if (n > 0) {
       lastSentTs = newest;
       prefs.putLong64("lastSent", lastSentTs);

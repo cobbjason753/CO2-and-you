@@ -20,7 +20,7 @@ export const CO2_POOR = 1500
 export const CO2_SPIKE = 2000
 export const HUMIDITY_LOW = 30
 export const HUMIDITY_HIGH = 60
-const OFFLINE_AFTER_MS = 30 * 60_000
+const OFFLINE_AFTER_MS = 45 * 60_000 // devices upload at :00 and :30
 const NIGHT_START_HOUR = 22 // local; "overnight" = 10 pm – 7 am
 const NIGHT_END_HOUR = 7
 export const SEND_AFTER_LOCAL_HOUR = 7 // each house gets its report after 7 am local time
@@ -452,7 +452,7 @@ function localParts(now: Date, tz: string) {
 }
 
 /**
- * Called by the scheduled job (every 15 min). Each house with sensors gets one report per local
+ * Called by housekeeping (every 30 min). Each house with sensors gets one report per local
  * day, after 7 am its time, to every member who has daily reports on.
  */
 export async function sendDailyReports(now = new Date(), c?: Db): Promise<number> {

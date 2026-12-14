@@ -158,7 +158,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
           )}
         </Empty>
       ) : series.length === 0 && metric !== 'aqi' ? (
-        <Empty title="No readings in this period">Sensors upload every 5 minutes once they&apos;re on WiFi.</Empty>
+        <Empty title="No readings in this period">Sensors measure every 5 minutes and upload on the hour and half hour once they&apos;re on WiFi.</Empty>
       ) : (
         <Card>
           <HistoryChart

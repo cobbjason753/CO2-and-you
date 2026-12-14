@@ -66,9 +66,9 @@ function latestReading(
   }
 }
 
-export const ONLINE_WINDOW_MIN = 15
+export const ONLINE_WINDOW_MIN = 45 // devices check in at :00 and :30
 /** Online but no CO2 reading for this long = the sensor inside has stopped measuring. */
-export const READING_STALE_MIN = 30
+export const READING_STALE_MIN = 45
 
 const minutesSince = (d: Date | null, now: Date) => (d ? (now.getTime() - new Date(d).getTime()) / 60000 : Infinity)
 

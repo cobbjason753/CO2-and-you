@@ -78,7 +78,7 @@ export default async function HelpPage() {
           <li>Plug it in where people spend time, about head height, away from windows, vents and your breath.</li>
           <li>The screen shows a QR code. Scan it with your phone camera to join the sensor&apos;s setup WiFi (or join the network shown on screen with the password shown).</li>
           <li>A setup page opens. Pick your home WiFi, enter its password and tap Save. 2.4 GHz networks only.</li>
-          <li>Within 5 minutes the sensor appears on your Home page as &quot;Unnamed device&quot;. Give it a room name there or under Settings — the name also shows on the sensor&apos;s screen.</li>
+          <li>Within 5 minutes the sensor appears on your Home page as &quot;Unnamed device&quot;. Give it a room name there or under Settings — the name also shows on the sensor&apos;s screen after its next upload. Sensors measure every 5 minutes and send their readings on the hour and half hour, so the app can be up to 30 minutes behind the sensor&apos;s screen.</li>
         </ol>
         <div className="mt-3 rounded-xl border border-line bg-bg p-3 text-sm">
           <p className="mb-1 font-semibold">Setup page didn&apos;t open?</p>
@@ -114,7 +114,7 @@ export default async function HelpPage() {
       <Card title="Your privacy" className="scroll-mt-20">
         <div id="privacy" />
         <p className="text-sm">
-          We collect CO2, temperature and humidity every 5 minutes, plus basic device health (firmware version, WiFi signal). These patterns can show when people are
+          We collect CO2, temperature and humidity every 5 minutes (sent every 30 minutes), plus basic device health (firmware version, WiFi signal). These patterns can show when people are
           home, asleep or away, so only members of your household can see them, our staff only look when helping you, and we never sell your data. You can download
           or delete everything from your Account page.
         </p>

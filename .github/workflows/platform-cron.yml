@@ -1,11 +1,13 @@
-# Calls the platform's housekeeping endpoint every 15 minutes: offline alerts, email retries,
-# Monday weekly reports. Free on public repos. (Vercel's free plan only allows a daily cron.)
+# FALLBACK for the platform's housekeeping (offline alerts, email retries, daily and weekly reports,
+# outdoor weather). Normally housekeeping runs with the devices' :00 / :30 uploads, so the database
+# (billed per minute awake) isn't woken on a separate schedule; see web/src/lib/housekeeping.ts.
+# This only matters when no device is uploading, so it runs every 3 hours, just after a window.
 # Needs repository secrets APP_URL (e.g. https://app.cobsci.com) and CRON_SECRET.
 name: Platform cron
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '3 */3 * * *'
   workflow_dispatch:
 
 jobs:

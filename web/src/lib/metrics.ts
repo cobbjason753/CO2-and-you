@@ -39,12 +39,12 @@ export async function fleetHealth() {
     q(`${base} WHERE d.status = 'assigned' AND d.last_rssi < -80 AND d.last_seen_at > now() - interval '1 day' ORDER BY d.last_rssi LIMIT 200`),
     q(`SELECT * FROM unknown_devices ORDER BY last_seen_at DESC LIMIT 200`),
     q(`${base} WHERE d.house_id IS NULL AND d.last_seen_at > now() - interval '7 days' ORDER BY d.last_seen_at DESC LIMIT 200`),
-    // Checking in (firmware v10+) but no CO2 reading for 20+ minutes: the sensor module, not the network.
+    // Checking in (firmware v10+) but no CO2 reading for 45+ minutes: the sensor module, not the network.
     q(`SELECT d.id, d.house_id, d.status, d.fw_version, d.last_seen_at, d.last_rssi, d.ingest_errors, d.last_error, d.last_error_at, r.name AS room,
               d.last_reading_at, d.sensor_state, d.device_note
          FROM devices d LEFT JOIN rooms r ON r.id = d.room_id
-        WHERE d.status = 'assigned' AND d.last_seen_at > now() - interval '20 minutes'
-          AND (d.last_reading_at IS NULL OR d.last_reading_at < now() - interval '20 minutes')
+        WHERE d.status = 'assigned' AND d.last_seen_at > now() - interval '45 minutes'
+          AND (d.last_reading_at IS NULL OR d.last_reading_at < now() - interval '45 minutes')
         ORDER BY d.last_reading_at NULLS FIRST LIMIT 200`),
   ])
   return { latest: latest?.v ?? null, offline, failing, outdated, weak, unknown, unclaimed, noReadings }

@@ -74,7 +74,7 @@ export async function nameDevice(_: FormState, d: FormData): Promise<FormState> 
       await q('UPDATE devices SET room_id = $2 WHERE id = $1', [dev.id, roomId], c)
     })
     await audit(user, 'device.rename', { type: 'device', id: dev.id }, { name })
-    return `Saved. The sensor shows "${name}" after its next upload (within 5 minutes).`
+    return `Saved. The sensor shows "${name}" after its next upload (on the hour or half hour).`
   }, '/app')
 }
 
@@ -106,7 +106,7 @@ export async function setDisplay(_: FormState, d: FormData): Promise<FormState> 
     const on = str(d, 'on') === 'true'
     await q('UPDATE devices SET display_on = $2 WHERE id = $1', [dev.id, on])
     await audit(user, 'device.display', { type: 'device', id: dev.id }, { on })
-    return on ? 'Screen and light on. The sensor updates within 5 minutes.' : 'Screen and light off. The sensor updates within 5 minutes.'
+    return on ? 'Screen and light on. The sensor picks this up at its next upload (on the hour or half hour).' : 'Screen and light off. The sensor picks this up at its next upload (on the hour or half hour).'
   }, '/app/devices')
 }
 

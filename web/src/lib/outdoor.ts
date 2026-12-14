@@ -230,7 +230,7 @@ export async function refreshOutdoorWithin(zip: string, ms: number) {
 }
 
 /**
- * For the cron (every 15 min): keep every house's area filled in even if nobody opens History (NWS only
+ * For housekeeping (every 30 min): keep every house's area filled in even if nobody opens History (NWS only
  * keeps a week) and current enough for outdoor AQI alerts. Each area at most hourly: one AirNow request
  * per ZIP an hour, inside AirNow's 500 an hour up to a few hundred ZIP codes.
  */

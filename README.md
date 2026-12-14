@@ -10,15 +10,20 @@ CobSci is the company; CO2 & You is the sensor. Customers manage their sensors i
 | `.github/workflows/release.yml` | Tag `v<N>` → builds the firmware and attaches the update file and the factory image to a GitHub Release |
 | `.github/workflows/firmware-ci.yml` | Compiles the firmware (and checks the factory image) on every push that touches it |
 | `.github/workflows/web-ci.yml` | Type-check, tests and build for `web/` |
-| `.github/workflows/platform-cron.yml` | Calls the platform's housekeeping endpoint (alerts, emails, daily and weekly reports) every 15 minutes |
+| `.github/workflows/platform-cron.yml` | Fallback trigger for housekeeping (alerts, emails, reports) every 3 hours; normally it runs with the devices' :00 / :30 uploads |
 
 ## How the sensor firmware works
 
 - On first boot each unit makes its own secret and enrolls it with the platform (or the factory
   flasher pins it at the bench). No shared credentials are built into the firmware, and the build
   needs no secrets.
-- Every 5 minutes it measures and uploads its readings to `https://app.cobsci.com/api/device/readings`,
-  HMAC-signed with that secret, and checks in even when it has nothing new to send
+- Every 5 minutes it measures. It uploads the buffered readings to `https://app.cobsci.com/api/device/readings`
+  at **:00 and :30 clock time (UTC via NTP)**, each unit 0–59 s into the window, retrying for up to
+  4 minutes; plus once about 90 s after start-up. Uploads are HMAC-signed with that secret and
+  happen even when there is nothing new to send. Aligning every unit on the same windows lets the
+  Neon database sleep in between (it bills per minute awake, ~5 min per wake-up); housekeeping
+  (`/api/cron` work) runs with the first upload of each window
+  (firmware v13+; earlier builds upload every 5 minutes)
   (protocol: [web/docs/device-api.md](web/docs/device-api.md)).
 - Its **name comes from the portal**: the setup page only asks for Wi-Fi, and the room name
   customers type in the portal is shown on the screen.
@@ -43,7 +48,7 @@ version 1; the platform then updates it to the current release.
    `https://github.com/cobbjason753/CO2-and-you/releases/download/v<N>/firmware-v<N>.bin`,
    put a few units in the pilot group and click **Start pilot**.
 4. When the pilot units report normally, click **Release to everyone**. Each unit picks it up on
-   its next upload, within about 5 minutes.
+   its next upload, within about 30 minutes.
 
 The workflow also publishes `version.txt` to GitHub Pages. Only very old units (from before the
 platform) look there; current units ignore it.

@@ -51,7 +51,7 @@ export default async function FirmwarePage() {
           ))}
         </Table>
         <p className="mt-3 text-xs text-muted">
-          Devices on the platform: {versions.map((v) => `v${v.fw_version ?? '?'} × ${v.n}`).join(' · ') || 'none'}. A build that can&apos;t upload within 20 minutes of installing rolls itself back.
+          Devices on the platform: {versions.map((v) => `v${v.fw_version ?? '?'} × ${v.n}`).join(' · ') || 'none'}. A build that can&apos;t upload within 45 minutes of installing rolls itself back.
         </p>
       </Card>
       <div className="grid gap-4 lg:grid-cols-2">

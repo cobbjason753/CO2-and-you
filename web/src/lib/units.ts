@@ -38,7 +38,7 @@ export function signalBars(rssi: number | null | undefined): number {
   return 0
 }
 
-export const OFFLINE_AFTER_MIN = 20 // device reports every 5 minutes
+export const OFFLINE_AFTER_MIN = 45 // devices upload at :00 and :30 (firmware v13+), so allow one missed-by-a-bit window
 /** A reading this recent counts as current; older means the CO2 sensor isn't sending data. */
 export const hasFreshReading = (lastReading: Date | string | null | undefined) =>
   !!lastReading && Date.now() - new Date(lastReading).getTime() < OFFLINE_AFTER_MIN * 60_000

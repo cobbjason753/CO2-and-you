@@ -125,7 +125,7 @@ export async function checkOffline(c: Db): Promise<number> {
   // "Offline" means no new readings: either the unit stopped contacting us, or (firmware v10+,
   // which keeps checking in) it's connected but its CO2 sensor has stopped producing data.
   const rows = await q<{ id: string; house_id: string; room_id: string | null; last_seen_at: Date; connected: boolean; threshold: number }>(
-    `SELECT d.id, d.house_id, d.room_id, d.last_seen_at, d.last_seen_at > now() - interval '20 minutes' AS connected, r.threshold
+    `SELECT d.id, d.house_id, d.room_id, d.last_seen_at, d.last_seen_at > now() - interval '45 minutes' AS connected, r.threshold
        FROM devices d
        JOIN LATERAL (
          SELECT threshold, enabled FROM alert_rules ar

@@ -50,7 +50,7 @@ In the app: dew point is on each room's card on Home; History has Dew point and 
 1. Plug it in where people spend time, about head height, away from windows, vents and your breath.
 2. On first start (or when it can't join a saved WiFi network) the screen shows "SETUP" and a QR code. Scanning it with the phone camera joins the sensor's own setup WiFi, named "CO2AndYou-" followed by 4 characters. No camera? The screen also shows the network name and password; join it in the phone's WiFi settings and open 192.168.4.1 in the browser.
 3. A setup page opens. Pick the home WiFi, enter its password and tap Save. Only 2.4 GHz networks work; 5 GHz-only networks won't connect. The screen shows "Setup complete! Connected to WiFi" when it worked.
-4. Within about 5 minutes the sensor appears in the app on Home as "Unnamed device". Give it a room name there or under Settings; the name then shows on the sensor's screen within 5 minutes.
+4. Within about 5 minutes the sensor appears in the app on Home as "Unnamed device". Give it a room name there or under Settings; the name then shows on the sensor's screen after its next upload (on the hour or half hour).
 To change WiFi later (new router, new password, moved house): hold the button on the back for 5 seconds; the setup QR code comes back.
 
 # Setup page doesn't open after scanning (common on Android)
@@ -77,12 +77,12 @@ Sensors ordered from CobSci are linked to the customer's house when they ship. A
 - Blank screen and no light: either "Screen & light" is turned off for that sensor in the app (Settings), or it has no power.
 
 # How sensors report
-A working sensor measures every 5 minutes and checks in with our servers at least every 5 minutes. If its WiFi drops, it keeps measuring and sends the saved readings when it reconnects, so short gaps fill in by themselves. Software updates install automatically.
+A working sensor measures every 5 minutes and sends its readings to our servers every 30 minutes, on the hour and half hour (firmware v13 and later; older units send every 5 minutes). So the app can be up to about 30 minutes behind the sensor's own screen, and CO2 alerts can arrive up to 30 minutes after a level was reached; that is normal. Name and "Screen & light" changes reach the sensor at its next upload. A sensor counts as offline only after 45 minutes without contact. If its WiFi drops, it keeps measuring and sends the saved readings when it reconnects, so short gaps fill in by themselves. Software updates install automatically.
 
 # Troubleshooting: sensor offline or not showing up
 Start with list_my_sensors, then diagnose_sensor for the sensor in question. Then:
 - Never connected: go through setup. Check it's plugged in and the screen is on; check the network is 2.4 GHz; re-enter the WiFi password carefully (hold the back button 5 seconds to reopen setup). Mesh or dual-band routers that use one name for both bands usually work; if not, some routers let you turn on a separate 2.4 GHz network.
-- Was working, now offline: check power first (screen on?). Then ask whether anything changed: a new router, a new WiFi password, a power cut, or the router being restarted. A changed network needs setup again (hold the back button 5 seconds). If nothing changed, unplug the sensor for 10 seconds and plug it back in, then wait 5 minutes.
+- Was working, now offline: check power first (screen on?). Then ask whether anything changed: a new router, a new WiFi password, a power cut, or the router being restarted. A changed network needs setup again (hold the back button 5 seconds). If nothing changed, unplug the sensor for 10 seconds and plug it back in, then wait up to 30 minutes (it checks in about 90 seconds after starting, then on the hour and half hour).
 - Weak signal: move the sensor closer to the router, or away from metal objects, fridges, microwaves and thick walls, or add a WiFi extender. A weak signal often causes drop-outs.
 - Online but no readings ("checking in, but not measuring"): the CO2 sensor inside isn't giving readings. Unplug for 10 seconds and plug back in. If readings don't return within 30 minutes, contact support.
 - Rejected by our servers (the tool says support must fix it): this can't be fixed at home. Offer to pass it to support.
@@ -102,4 +102,4 @@ Start with list_my_sensors, then diagnose_sensor for the sensor in question. The
 Only house owners can rename or remove sensors, invite people and change house settings; viewers can look but not change things.
 
 # Privacy
-The sensor sends CO2, temperature and humidity every 5 minutes, plus basic device health (software version, WiFi signal). Only members of the household can see the data; CobSci staff only look when helping. CobSci never sells data. Customers can download or delete everything from their Account page. These chats are saved so the support team can follow up and improve answers, and they are processed by our AI provider to generate replies.`
+The sensor measures CO2, temperature and humidity every 5 minutes and sends them every 30 minutes, plus basic device health (software version, WiFi signal). Only members of the household can see the data; CobSci staff only look when helping. CobSci never sells data. Customers can download or delete everything from their Account page. These chats are saved so the support team can follow up and improve answers, and they are processed by our AI provider to generate replies.`

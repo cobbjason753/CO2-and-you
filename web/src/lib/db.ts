@@ -12,6 +12,9 @@ export function pool(): Pool {
     globalForPool.__pgPool = new Pool({
       connectionString: url,
       max: local ? 10 : 3,
+      // Close idle connections quickly: an open connection can keep Neon from scaling to zero,
+      // and we pay for every minute it's awake.
+      idleTimeoutMillis: local ? 10_000 : 2_000,
       ssl: local ? undefined : { rejectUnauthorized: true },
     })
   }
