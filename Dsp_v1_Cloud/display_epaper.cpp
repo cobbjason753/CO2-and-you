@@ -1,4 +1,7 @@
-// 2.13" e-ink HAT, 250x122 black/white, SPI (LAFVIN / Waveshare-compatible). EXPERIMENTAL.
+// E-ink panels (black/white, SPI, GxEPD2 driver). Today: the 2.13" 250x122 HAT (LAFVIN /
+// Waveshare-compatible). Another panel size = one more line in makeFor() below plus an entry in
+// the model table in display.cpp. The layouts are drawn for 250x122 from the top-left corner, so a
+// new size also needs its layout checked (W and H below are the layout size).
 //
 // E-ink is not an OLED: a full refresh takes ~2 s and flashes, a partial one ~0.3 s, and the
 // image stays on the glass with no power. So instead of redrawing every loop like the OLED:
@@ -8,7 +11,6 @@
 //     ghosting;
 //   - CO2, temperature and humidity share one screen instead of rotating every 15 s.
 #include "display.h"
-#if DISPLAY_TYPE == DISPLAY_EPAPER
 
 #include <Arduino.h>
 #include <SPI.h>
@@ -19,7 +21,45 @@
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <qrcode.h>          // QR generator built into the ESP32 core (ESP-IDF)
 
-static GxEPD2_BW<EPD_PANEL, EPD_PANEL::HEIGHT> epd(EPD_PANEL(EPD_PIN_CS, EPD_PIN_DC, EPD_PIN_RST, EPD_PIN_BUSY));
+namespace epd {
+
+// The GxEPD2 display class is a template per panel controller, so the drawing code below works on
+// the Adafruit_GFX base (fonts, text, shapes) and reaches the panel-specific calls through these.
+struct Panel {
+  Adafruit_GFX* gfx = nullptr;
+  void (*init)() = nullptr;
+  void (*refresh)(bool partial) = nullptr;   // send the buffer to the glass
+  void (*powerOff)() = nullptr;
+  void (*hibernate)() = nullptr;
+  void (*fullWindow)() = nullptr;
+  void (*fill)(uint16_t color) = nullptr;
+};
+
+template <class P>
+static Panel makePanel() {
+  static GxEPD2_BW<P, P::HEIGHT>* d = nullptr;   // allocated only for the panel this unit has
+  if (!d) d = new GxEPD2_BW<P, P::HEIGHT>(P(EPD_PIN_CS, EPD_PIN_DC, EPD_PIN_RST, EPD_PIN_BUSY));
+  Panel p;
+  p.gfx = d;
+  p.init = [] { d->init(0, true, 2, false, SPI, SPISettings(4000000, MSBFIRST, SPI_MODE0)); };
+  p.refresh = [](bool partial) { d->display(partial); };
+  p.powerOff = [] { d->powerOff(); };
+  p.hibernate = [] { d->hibernate(); };
+  p.fullWindow = [] { d->setFullWindow(); };
+  p.fill = [](uint16_t c) { d->fillScreen(c); };
+  return p;
+}
+
+// Screen model -> GxEPD2 panel class. Add new e-ink panels here.
+static bool makeFor(ScreenModel model, Panel& out) {
+  switch (model) {
+    case SCREEN_EPD_250x122: out = makePanel<EPD_PANEL_213>(); return true;
+    default: return false;
+  }
+}
+
+static Panel panel;
+static Adafruit_GFX* g = nullptr;   // drawing target (the panel's frame buffer)
 
 static bool epdOK = false;
 static bool asleep = false;
@@ -29,25 +69,28 @@ static bool needFull = true;     // first draw after power-up / wake must be a f
 static bool checked = false;     // printed the CP4 screen-check line yet
 static unsigned long lastFullMs = 0;   // millis() of the last full refresh
 
-static const int W = 250;        // landscape (rotation 3)
+// Layout size (landscape). See the note at the top about other panel sizes.
+static const int W = 250;
 static const int H = 122;
 
-bool displayBegin() {
+bool begin(ScreenModel model) {
+  if (!makeFor(model, panel)) return false;
+  g = panel.gfx;
   SPI.begin(EPD_PIN_SCK, -1, EPD_PIN_MOSI, EPD_PIN_CS);
-  epd.init(0, true, 2, false, SPI, SPISettings(4000000, MSBFIRST, SPI_MODE0));
-  epd.setRotation(3);   // landscape, turned 180 from rotation 1 to match how the panel sits in the case
-  epd.setTextColor(GxEPD_BLACK);
-  epd.setTextWrap(false);
+  panel.init();
+  g->setRotation(3);   // landscape, turned 180 from rotation 1 to match how the panel sits in the case
+  g->setTextColor(GxEPD_BLACK);
+  g->setTextWrap(false);
   epdOK = true;   // e-paper has no "are you there" query; a missing panel just stays blank
   // The "CP4: e-paper found / NOT found" line (read by the Flash & register page) comes from the
   // first full refresh: a connected panel holds BUSY for ~2-3 s, a missing one doesn't.
-  Serial.printf("EPD: init 2.13in 250x122. Pins CLK=%d DIN=%d CS=%d DC=%d RST=%d BUSY=%d\n",
+  Serial.printf("EPD: init %dx%d. Pins CLK=%d DIN=%d CS=%d DC=%d RST=%d BUSY=%d\n", g->width(), g->height(),
                 EPD_PIN_SCK, EPD_PIN_MOSI, EPD_PIN_CS, EPD_PIN_DC, EPD_PIN_RST, EPD_PIN_BUSY);
   Serial.printf("EPD: BUSY pin reads %d at idle (0 expected)\n", digitalRead(EPD_PIN_BUSY));
   return epdOK;
 }
 
-bool displayReady() { return epdOK; }
+bool ready() { return epdOK; }
 
 // ---- helpers ----
 static void push() {
@@ -55,13 +98,13 @@ static void push() {
   bool full = needFull || partialCount >= EPD_FULL_REFRESH_EVERY ||
               millis() - lastFullMs >= EPD_FULL_REFRESH_MS;
   if (full) {
-    epd.display(false);          // full refresh (also powers the panel off)
+    panel.refresh(false);        // full refresh (also powers the panel off)
     partialCount = 0;
     needFull = false;
     lastFullMs = millis();
   } else {
-    epd.display(true);           // partial refresh
-    epd.powerOff();              // panel keeps the image; saves power and heat near the sensor
+    panel.refresh(true);         // partial refresh
+    panel.powerOff();              // panel keeps the image; saves power and heat near the sensor
     partialCount++;
   }
   unsigned long ms = millis() - t0;
@@ -77,82 +120,82 @@ static void push() {
 // Returns false if this exact screen is already showing.
 static bool beginScreen(const String& key) {
   if (!epdOK) return false;
-  if (asleep) displayWake();
+  if (asleep) wake();
   if (key == lastKey) return false;
   // A partial refresh only nudges changed pixels, so going from one kind of screen to another
   // (e.g. the QR setup screen to the dashboard) leaves a ghost of the old one. The first
   // character of the key is the screen type: when it changes, do a full refresh instead.
   if (lastKey.length() == 0 || key.charAt(0) != lastKey.charAt(0)) needFull = true;
   lastKey = key;
-  epd.setFullWindow();
-  epd.fillScreen(GxEPD_WHITE);
-  epd.setTextColor(GxEPD_BLACK);
+  panel.fullWindow();
+  panel.fill(GxEPD_WHITE);
+  g->setTextColor(GxEPD_BLACK);
   return true;
 }
 
 static uint16_t textWidth(const char* s) {
   int16_t x1, y1; uint16_t w, h;
-  epd.getTextBounds(s, 0, 0, &x1, &y1, &w, &h);
+  g->getTextBounds(s, 0, 0, &x1, &y1, &w, &h);
   return w;
 }
 
 static void printCentered(const char* s, int baselineY) {
   int16_t x1, y1; uint16_t w, h;
-  epd.getTextBounds(s, 0, 0, &x1, &y1, &w, &h);
-  epd.setCursor((W - (int)w) / 2 - x1, baselineY);
-  epd.print(s);
+  g->getTextBounds(s, 0, 0, &x1, &y1, &w, &h);
+  g->setCursor((W - (int)w) / 2 - x1, baselineY);
+  g->print(s);
 }
 
 static void printSmall(const char* s, int x, int topY) {   // built-in 6x8 font, y = top of text
-  epd.setFont(nullptr);
-  epd.setTextSize(1);
-  epd.setCursor(x, topY);
-  epd.print(s);
+  g->setFont(nullptr);
+  g->setTextSize(1);
+  g->setCursor(x, topY);
+  g->print(s);
 }
 
 // Header bar: room name (or product name) on the left.
 static void drawHeader(const char* name) {
-  epd.setFont(&FreeSans9pt7b);
+  g->setFont(&FreeSans9pt7b);
   String n = (name && name[0]) ? String(name) : String("CO2 & You");
   while (n.length() > 1 && textWidth(n.c_str()) > W - 8) n.remove(n.length() - 1);
-  epd.setCursor(4, 15);
-  epd.print(n);
-  epd.drawFastHLine(0, 21, W, GxEPD_BLACK);
+  g->setCursor(4, 15);
+  g->print(n);
+  g->drawFastHLine(0, 21, W, GxEPD_BLACK);
 }
 
 // ---- screens ----
-void displaySleep() {
+void sleep() {
   if (!epdOK || asleep) return;
   // "Screen & light" off: leave the glass blank, then put the controller in deep sleep.
-  epd.setFullWindow();
-  epd.fillScreen(GxEPD_WHITE);
-  epd.display(false);
-  epd.hibernate();
+  panel.fullWindow();
+  panel.fill(GxEPD_WHITE);
+  panel.refresh(false);
+  panel.hibernate();
   asleep = true;
   lastKey = "";
 }
 
-void displayWake() {
+void wake() {
   if (!epdOK || !asleep) return;
   asleep = false;      // GxEPD2 resets the controller on the next write after hibernate()
   needFull = true;
   lastKey = "";
 }
 
-void displayNotice(const char* text, bool large) {
+void notice(const char* text, bool large) {
   if (!beginScreen(String("N|") + text)) return;
   drawHeader("");
-  epd.setFont(large ? &FreeSansBold12pt7b : &FreeSans9pt7b);
+  g->setFont(large ? &FreeSansBold12pt7b : &FreeSans9pt7b);
   printCentered(text, 76);
   push();
 }
 
-void displayMessage(const char* line1, const char* line2) {
+void message(const char* line1, const char* line2) {
   if (!beginScreen(String("M|") + line1 + "|" + line2)) return;
   drawHeader("");
-  epd.setFont(&FreeSansBold12pt7b);
+  g->setFont(&FreeSansBold12pt7b);
   printCentered(line1, 62);
-  epd.setFont(&FreeSans9pt7b);
+  g->setFont(&FreeSans9pt7b);
   printCentered(line2, 92);
   push();
 }
@@ -173,7 +216,7 @@ static void linkFooter(const DashState& s, char* out, size_t n) {
   }
 }
 
-void displayDashboard(const DashState& s) {
+void dashboard(const DashState& s) {
   char footer[64];
   linkFooter(s, footer, sizeof(footer));
   int co2 = (int)lroundf(s.co2);
@@ -187,58 +230,58 @@ void displayDashboard(const DashState& s) {
   drawHeader(s.name);
 
   if (!s.sensorOK || !s.hasReading) {
-    epd.setFont(&FreeSansBold12pt7b);
+    g->setFont(&FreeSansBold12pt7b);
     printCentered(!s.sensorOK ? "Sensor error" : "Warming up...", 66);
-    epd.setFont(&FreeSans9pt7b);
+    g->setFont(&FreeSans9pt7b);
     if (!s.sensorOK) printCentered("Check wiring", 92);
   } else {
     // Left: CO2
     printSmall("CO2", 4, 27);
     char buf[16];
     snprintf(buf, sizeof(buf), "%d", co2);
-    epd.setFont(&FreeSansBold24pt7b);
-    epd.setCursor(2, 72);
-    epd.print(buf);
-    int afterNum = epd.getCursorX();
-    epd.setFont(&FreeSans9pt7b);
-    epd.setCursor(afterNum + 3, 72);
-    epd.print("ppm");
+    g->setFont(&FreeSansBold24pt7b);
+    g->setCursor(2, 72);
+    g->print(buf);
+    int afterNum = g->getCursorX();
+    g->setFont(&FreeSans9pt7b);
+    g->setCursor(afterNum + 3, 72);
+    g->print("ppm");
 
     // Level word; "Ventilate" in a black box so it stands out across the room
     const char* lvl = co2Level(co2);
-    epd.setFont(&FreeSansBold12pt7b);
+    g->setFont(&FreeSansBold12pt7b);
     int lw = textWidth(lvl);
     if (co2 >= 1000) {
-      epd.fillRoundRect(2, 77, lw + 10, 22, 3, GxEPD_BLACK);
-      epd.setTextColor(GxEPD_WHITE);
+      g->fillRoundRect(2, 77, lw + 10, 22, 3, GxEPD_BLACK);
+      g->setTextColor(GxEPD_WHITE);
     }
-    epd.setCursor(7, 95);
-    epd.print(lvl);
-    epd.setTextColor(GxEPD_BLACK);
+    g->setCursor(7, 95);
+    g->print(lvl);
+    g->setTextColor(GxEPD_BLACK);
 
     // Right column: temperature and humidity
     const int cx = 166;
-    epd.drawFastVLine(cx - 8, 26, 72, GxEPD_BLACK);
+    g->drawFastVLine(cx - 8, 26, 72, GxEPD_BLACK);
     printSmall("TEMP", cx, 27);
-    epd.setFont(&FreeSansBold12pt7b);
+    g->setFont(&FreeSansBold12pt7b);
     snprintf(buf, sizeof(buf), "%.1f", s.tempF);
-    epd.setCursor(cx, 56);
-    epd.print(buf);
-    int dx = epd.getCursorX();
-    epd.drawCircle(dx + 4, 41, 3, GxEPD_BLACK);   // degree sign (not in the GFX fonts)
-    epd.setFont(&FreeSans9pt7b);
-    epd.setCursor(dx + 9, 56);
-    epd.print("F");
+    g->setCursor(cx, 56);
+    g->print(buf);
+    int dx = g->getCursorX();
+    g->drawCircle(dx + 4, 41, 3, GxEPD_BLACK);   // degree sign (not in the GFX fonts)
+    g->setFont(&FreeSans9pt7b);
+    g->setCursor(dx + 9, 56);
+    g->print("F");
 
     printSmall("HUMIDITY", cx, 64);
-    epd.setFont(&FreeSansBold12pt7b);
+    g->setFont(&FreeSansBold12pt7b);
     snprintf(buf, sizeof(buf), "%d%%", (int)lroundf(s.hum));
-    epd.setCursor(cx, 93);
-    epd.print(buf);
+    g->setCursor(cx, 93);
+    g->print(buf);
   }
 
   if (footer[0]) {
-    epd.drawFastHLine(0, 104, W, GxEPD_BLACK);
+    g->drawFastHLine(0, 104, W, GxEPD_BLACK);
     printSmall(footer, 4, 110);
   }
   push();
@@ -257,7 +300,7 @@ static void drawQr(esp_qrcode_handle_t qr) {
   for (int y = 0; y < size; y++)
     for (int x = 0; x < size; x++)
       if (esp_qrcode_get_module(qr, x, y))
-        epd.fillRect(ox + x * scale, oy + y * scale, scale, scale, GxEPD_BLACK);
+        g->fillRect(ox + x * scale, oy + y * scale, scale, scale, GxEPD_BLACK);
 }
 
 // Prints s at (x, baseline) in the largest font that fits maxW, starting from fonts[first];
@@ -265,19 +308,19 @@ static void drawQr(esp_qrcode_handle_t qr) {
 static void printFit(const char* s, int x, int baselineY, int maxW, int first = 0) {
   static const GFXfont* fonts[] = { &FreeSansBold12pt7b, &FreeSansBold9pt7b, &FreeSans9pt7b };
   for (int i = first; i < 3; i++) {
-    epd.setFont(fonts[i]);
+    g->setFont(fonts[i]);
     int16_t x1, y1; uint16_t w, h;
-    epd.getTextBounds(s, 0, 0, &x1, &y1, &w, &h);
+    g->getTextBounds(s, 0, 0, &x1, &y1, &w, &h);
     if ((int)w <= maxW) {
-      epd.setCursor(x - x1, baselineY);
-      epd.print(s);
+      g->setCursor(x - x1, baselineY);
+      g->print(s);
       return;
     }
   }
   printSmall(s, x, baselineY - 8);
 }
 
-void displaySetup(bool qrPhase, const char* apName, const char* apPassword) {
+void setupScreen(bool qrPhase, const char* apName, const char* apPassword) {
   (void)qrPhase;   // everything fits on one screen; no need to alternate (and re-flash) every 8 s
   if (!beginScreen(String("S|") + apName + "|" + apPassword)) return;
 
@@ -288,7 +331,7 @@ void displaySetup(bool qrPhase, const char* apName, const char* apPassword) {
   qrX = 0; qrY = 14; qrBox = 96;
   esp_qrcode_config_t cfg = { drawQr, 3, ESP_QRCODE_ECC_LOW };   // version 3 = 29x29 -> 87 px at 3x
   esp_qrcode_generate(&cfg, payload);
-  epd.drawFastVLine(98, 4, H - 8, GxEPD_BLACK);
+  g->drawFastVLine(98, 4, H - 8, GxEPD_BLACK);
 
   // Right: the same details in large type, for typing them in by hand. The network name is
   // split like on the OLED ("CO2AndYou-" / "1A2B"): in one piece it is too wide for large type.
@@ -308,4 +351,4 @@ void displaySetup(bool qrPhase, const char* apName, const char* apPassword) {
   push();
 }
 
-#endif  // DISPLAY_EPAPER
+}  // namespace epd

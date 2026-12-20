@@ -3,7 +3,7 @@
 #include <WebServer.h>
 #include <Wire.h>
 #include <LittleFS.h>
-#include "display.h"         // screen: OLED or e-paper, chosen in display_config.h
+#include "display.h"         // screen: OLED or e-ink, detected or assigned at start-up (display.cpp)
 //#include <Adafruit_NeoPixel.h>
 #include "SparkFun_SCD4x_Arduino_Library.h"
 #include "time.h"
@@ -172,9 +172,6 @@ void setup() {
   displayBegin();
   displayNotice("Starting...", true);
   Serial.println("CP5: past display block");
-#if !ALLOW_OTA
-  Serial.println("NOTE: experimental display build, OTA installs disabled (see display_config.h)");
-#endif
 
   // The 16 MB release partition scheme names its data partition "ffat", not "spiffs"
   // (LittleFS's default), so try both. Without this, buffered readings don't survive a restart.
@@ -527,6 +524,7 @@ void postReadings() {
   }
 
   String body = "{\"fw\":" + String(FW_VERSION) + ",\"rssi\":" + String(WiFi.RSSI()) +
+                ",\"screen\":\"" + displayModelCode() + "\"" +
                 ",\"sensor\":\"" + sensorState() + "\",\"note\":\"" + String(diagNote) + "\",\"readings\":[";
   time_t newest = lastSentTs;
   int n = 0;
@@ -623,6 +621,13 @@ void handleServerReply(const String& reply) {
     devPrefs.putString("name", displayName);
     Serial.printf("API: name is now \"%s\"\n", displayName);
   }
+  // Screen model staff assigned to this unit in Admin ("" = auto-detect). Only sent by the server
+  // when set, for hardware the firmware can't tell apart by itself (e.g. other e-ink sizes).
+  if (doc["screen"].is<const char*>() && displayAssignModel(doc["screen"].as<const char*>())) {
+    Serial.println("API: screen model changed; restarting to use it");
+    delay(200);
+    ESP.restart();
+  }
   JsonVariant ota = doc["ota"];
   if (!ota.isNull()) {
     int version = ota["version"] | 0;
@@ -689,12 +694,6 @@ void otaRollback(const char* why) {
 // Downloads a build offered by the server into the spare app partition, checking its SHA-256
 // before switching to it. Forced versions may be older than the running one (a rollback).
 void otaInstall(int version, const char* url, const char* expectedSha) {
-#if !ALLOW_OTA
-  // Experimental build (see display_config.h): don't let the fleet release overwrite it.
-  static bool told = false;
-  if (!told) { Serial.printf("OTA: server offers v%d, ignored (OTA disabled in this build)\n", version); told = true; }
-  return;
-#endif
   if (otaTrial || WiFi.status() != WL_CONNECTED) return;
   if (version == FW_VERSION) return;
   if (version == otaPrefs.getInt("badVer", 0)) {

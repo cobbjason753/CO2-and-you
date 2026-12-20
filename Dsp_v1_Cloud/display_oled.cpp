@@ -1,6 +1,6 @@
-// 0.96" SSD1306 OLED, 128x64, I2C 0x3C. Drawing code moved here unchanged from Dsp_v1_Cloud.ino.
+// 0.96" SSD1306 OLED, 128x64, I2C 0x3C (the first hardware; being retired in favour of e-ink).
+// Drawing code moved here unchanged from Dsp_v1_Cloud.ino.
 #include "display.h"
-#if DISPLAY_TYPE == DISPLAY_OLED
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -10,22 +10,24 @@
 
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 64
+namespace oled {
+
 static Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
 static bool oledOK = false;
 static bool screenBlanked = false;   // OLED panel currently powered down
 
-bool displayBegin() {
+bool begin() {
   oledOK = display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
   Serial.println(oledOK ? "CP4: OLED found" : "CP4: OLED NOT found");
   if (oledOK) display.setTextColor(SSD1306_WHITE);
   return oledOK;
 }
 
-bool displayReady() { return oledOK; }
+bool ready() { return oledOK; }
 
 // "Screen & light" off: power the OLED panel down (also avoids burn-in) until something
 // needs to be shown again. Setup screens and the button countdown wake it regardless.
-void displaySleep() {
+void sleep() {
   if (!oledOK || screenBlanked) return;
   display.clearDisplay();
   display.display();
@@ -33,15 +35,15 @@ void displaySleep() {
   screenBlanked = true;
 }
 
-void displayWake() {
+void wake() {
   if (!oledOK || !screenBlanked) return;
   display.ssd1306_command(SSD1306_DISPLAYON);
   screenBlanked = false;
 }
 
-void displayNotice(const char* text, bool large) {
+void notice(const char* text, bool large) {
   if (!oledOK) return;
-  displayWake();
+  wake();
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
   display.setTextSize(large ? 2 : 1);
@@ -50,9 +52,9 @@ void displayNotice(const char* text, bool large) {
   display.display();
 }
 
-void displayMessage(const char* line1, const char* line2) {
+void message(const char* line1, const char* line2) {
   if (!oledOK) return;
-  displayWake();
+  wake();
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
   display.setTextSize(1);
@@ -61,9 +63,9 @@ void displayMessage(const char* line1, const char* line2) {
   display.display();
 }
 
-void displayDashboard(const DashState& s) {
+void dashboard(const DashState& s) {
   if (!oledOK) return;
-  displayWake();
+  wake();
 
   display.clearDisplay();
   display.setTextSize(1);
@@ -172,9 +174,9 @@ static void drawQrOnDisplay(esp_qrcode_handle_t qr) {
         display.fillRect(ox + x * scale, oy + y * scale, scale, scale, SSD1306_BLACK);
 }
 
-void displaySetup(bool qrPhase, const char* apName, const char* apPassword) {
+void setupScreen(bool qrPhase, const char* apName, const char* apPassword) {
   if (!oledOK) return;
-  displayWake();
+  wake();
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
   display.setTextSize(1);
@@ -203,4 +205,4 @@ void displaySetup(bool qrPhase, const char* apName, const char* apPassword) {
   display.display();
 }
 
-#endif  // DISPLAY_OLED
+}  // namespace oled

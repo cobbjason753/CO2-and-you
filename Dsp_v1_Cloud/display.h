@@ -1,7 +1,16 @@
 // Screen interface used by the main sketch. The sketch says WHAT to show; display_oled.cpp or
-// display_epaper.cpp (picked in display_config.h) decides HOW to draw it on that panel.
+// display_epaper.cpp decides HOW to draw it on that panel. One firmware drives every screen:
+// display.cpp works out at start-up which one this unit has (see displayBegin below).
 #pragma once
 #include "display_config.h"
+
+// Every screen this firmware can drive. The code ("oled-128x64") is what the device reports to
+// the server and what staff can assign to a device in Admin. Add new hardware at the end.
+enum ScreenModel {
+  SCREEN_OLED_128x64 = 0,   // 0.96" SSD1306, I2C 0x3C (first hardware, being retired)
+  SCREEN_EPD_250x122,       // 2.13" e-ink, SPI
+  SCREEN_MODEL_COUNT
+};
 
 // What the "link" status screen should say (OLED shows it as a 4th rotating screen,
 // e-paper as a footer line).
@@ -25,7 +34,15 @@ struct DashState {
   int mode;              // OLED rotation: 0 CO2, 1 temp, 2 humidity, 3 link status
 };
 
-bool displayBegin();                 // call after Wire.begin(); returns true if a screen is usable
+// Call after Wire.begin(). Uses the screen model the server assigned to this unit (saved in flash),
+// or, when none is assigned, detects it: an OLED answers on I2C at 0x3C, otherwise it is the
+// 2.13" e-ink (e-ink panels can't be identified over SPI, so other e-ink sizes must be assigned).
+// Prints "SCREEN: <code> (auto-detected | assigned)". Returns true if a screen is usable.
+bool displayBegin();
+const char* displayModelCode();      // code of the screen in use, e.g. "epd-250x122"
+// Saves the screen model the server assigns ("" = auto-detect). Returns true when the unit must
+// restart to switch to it. Unknown codes (newer hardware than this firmware knows) are ignored.
+bool displayAssignModel(const char* code);
 bool displayReady();
 void displaySleep();                 // owner turned "Screen & light" off
 void displayWake();

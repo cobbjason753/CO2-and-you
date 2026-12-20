@@ -1,27 +1,6 @@
-// ---- Which screen this build drives ----
-// Pick ONE by changing DISPLAY_TYPE below (or pass -DDISPLAY_TYPE=2 from the command line).
-// Everything else in the firmware (sensor, WiFi, setup QR, uploads, OTA) is the same for both.
+// ---- Screen hardware settings ----
+// One firmware drives every screen; which one a unit has is decided at start-up (display.cpp).
 #pragma once
-
-#define DISPLAY_OLED    1   // 0.96" SSD1306 128x64, I2C 0x3C (shipping hardware)
-#define DISPLAY_EPAPER  2   // 2.13" e-ink HAT 250x122, SPI (LAFVIN / Waveshare-compatible) -- experimental
-
-#ifndef DISPLAY_TYPE
-#define DISPLAY_TYPE DISPLAY_OLED
-#endif
-
-// ---- OTA safety for experimental builds ----
-// The server offers the fleet release to any unit running an older FW_VERSION, and a local IDE
-// build is always v1. On a test unit that would replace this experimental firmware with the
-// production build at the next upload. So OTA installs are OFF by default for the e-paper build.
-// Set to 1 only if you deliberately want a test unit to follow fleet releases again.
-#ifndef ALLOW_OTA
-  #if DISPLAY_TYPE == DISPLAY_OLED
-    #define ALLOW_OTA 1
-  #else
-    #define ALLOW_OTA 0
-  #endif
-#endif
 
 // ---- E-paper wiring (ESP32-S3) ----
 // Use the HAT's 8-pin side connector, not the 40-pin Raspberry Pi header.
@@ -35,7 +14,7 @@
 #define EPD_PIN_BUSY  21   // HAT "BUSY"
 // HAT "VCC" -> 3V3, "GND" -> GND
 
-// ---- E-paper panel driver ----
+// ---- 2.13" (250x122) panel controller ----
 // 2.13" 250x122 panels have been made with several controllers. If the screen stays blank,
 // shows noise, or only part of it updates, try the next one (check the label on the back):
 //   GxEPD2_213_GDEY0213B74 SSD1680  - Waveshare V4; ribbon cable marked "FPC-A002"  (default:
@@ -44,11 +23,13 @@
 //   GxEPD2_213_B74         SSD1680  - GDEM0213B74
 //   GxEPD2_213_B73         SSD1675B - Waveshare V2
 //   GxEPD2_213_B72         SSD1675A - older V2
-#ifndef EPD_PANEL
-#define EPD_PANEL GxEPD2_213_GDEY0213B74
+// Other e-ink sizes: add a ScreenModel (display.h), its code (display.cpp) and its panel class
+// (makeFor in display_epaper.cpp).
+#ifndef EPD_PANEL_213
+#define EPD_PANEL_213 GxEPD2_213_GDEY0213B74
 #endif
 
-// Partial refreshes are fast (~0.3 s) but leave faint ghosting; do a full refresh this often.
+// Partial refreshes are fast (~0.3 s) but leave faint ghosting; do a full refresh this often...
 #define EPD_FULL_REFRESH_EVERY 15
 // ...and at least this often (ms) when the screen changes, so a slowly changing dashboard
 // still gets cleaned. A change of screen type (setup -> dashboard etc.) always refreshes fully.
