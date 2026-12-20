@@ -1,7 +1,8 @@
 // Parses the firmware's start-up log over USB serial (shared by the browser flasher and tests).
 // Order the firmware prints things in: "Device ID: …", "Firmware vN", "PROVISION: <id> <key>",
 // the I2C scan ("found device at 0x62" = SCD4x CO2 sensor, "0x3C" = OLED screen), "I2C scan done",
-// then "CP4: OLED found" / "CP4: OLED NOT found" (or, on the e-ink test build, "CP4: e-paper found" /
+// "SCREEN: epd-250x122 (auto-detected)" (firmware that drives both screens: which one it is using),
+// then "CP4: OLED found" / "CP4: OLED NOT found" (or, on e-ink, "CP4: e-paper found" /
 // "CP4: e-paper NOT found" from its first screen refresh), and (firmware v12+) a real CO2 measurement:
 // "SENSORTEST: ok co2=612 temp=21.3 hum=44.0" or "SENSORTEST: fail (…)". All of it comes before
 // Wi-Fi, so a freshly flashed board with no Wi-Fi saved still reports everything.
@@ -20,6 +21,7 @@ export type BootInfo = {
   scanDone: boolean
   screen: boolean | null // from "CP4: OLED (NOT) found" or "CP4: e-paper (NOT) found"
   screenType: 'oled' | 'epaper' | null
+  screenModel: string | null // e.g. 'epd-250x122', from "SCREEN: …" (older firmware: null)
   sensorTest: { ok: boolean; co2: number | null; detail: string } | null
   sensorFound: boolean // v12+: measured CO2; older: answers on I2C
   screenFound: boolean
@@ -34,6 +36,7 @@ export function parseBootLog(text: string): BootInfo {
   let scanDone = false
   let screen: boolean | null = null
   let screenType: BootInfo['screenType'] = null
+  let screenModel: string | null = null
   let sensorTest: BootInfo['sensorTest'] = null
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim()
@@ -45,6 +48,7 @@ export function parseBootLog(text: string): BootInfo {
       secret = m[2]
     } else if ((m = line.match(/found device at 0x([0-9A-Fa-f]{2})/))) i2c.add(parseInt(m[1], 16))
     else if (/^I2C scan done/.test(line)) scanDone = true
+    else if ((m = line.match(/^SCREEN:\s*([a-z0-9-]{1,32})\s+\(/))) screenModel = m[1]
     else if ((m = line.match(/^SENSORTEST:\s*(ok|fail)\b\s*(.*)$/))) {
       const co2 = m[2].match(/co2=(\d+)/)
       sensorTest = { ok: m[1] === 'ok', co2: co2 ? Number(co2[1]) : null, detail: m[2].trim() }
@@ -65,6 +69,7 @@ export function parseBootLog(text: string): BootInfo {
     scanDone,
     screen,
     screenType,
+    screenModel,
     sensorTest,
     sensorFound,
     screenFound,

@@ -17,6 +17,7 @@ env:
 jobs:
   compile:
     runs-on: ubuntu-latest
+    # One build for every screen (OLED and e-ink): the unit picks its driver at start-up.
     steps:
       - uses: actions/checkout@v4
       - uses: arduino/setup-arduino-cli@v2
@@ -26,12 +27,19 @@ jobs:
           arduino-cli config add board_manager.additional_urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
           arduino-cli core update-index
           arduino-cli core install "$ESP32_CORE"
-          arduino-cli lib install "WiFiManager" "Adafruit SSD1306" "Adafruit GFX Library" "SparkFun SCD4x Arduino Library" "ArduinoJson"
+          arduino-cli lib install "WiFiManager" "Adafruit SSD1306" "Adafruit GFX Library" "SparkFun SCD4x Arduino Library" "ArduinoJson" "GxEPD2"
       - name: Compile
-        run: arduino-cli compile --fqbn "$FQBN" --warnings default --output-dir build "$SKETCH"
+        run: |
+          arduino-cli compile --fqbn "$FQBN" --warnings default --output-dir build "$SKETCH"
       - name: Size and factory image
         run: |
           ls -l build/*.bin
           APP=$(stat -c%s build/$SKETCH.ino.bin)
           head -c $((0x10000 + APP)) build/$SKETCH.ino.merged.bin > build/factory.bin
           cmp -n "$APP" -i 0x10000:0 build/factory.bin build/$SKETCH.ino.bin && echo "factory image OK ($(stat -c%s build/factory.bin) bytes)"
+      - name: Keep the factory image (Actions run > Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-factory-image
+          path: build/factory.bin
+          retention-days: 30

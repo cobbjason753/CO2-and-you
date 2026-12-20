@@ -4,7 +4,7 @@ CobSci is the company; CO2 & You is the sensor. Customers manage their sensors i
 
 | Path | What |
 |---|---|
-| `Dsp_v1_Cloud/` | ESP32-S3 sensor firmware (SCD4x CO2/temperature/humidity, OLED, Wi-Fi setup by QR code, updates with rollback) |
+| `Dsp_v1_Cloud/` | ESP32-S3 sensor firmware (SCD4x CO2/temperature/humidity, 2.13″ e-ink or the older OLED screen, Wi-Fi setup by QR code, updates with rollback) |
 | `web/` | Platform: device API, customer portal, admin & back office — see [web/README.md](web/README.md) |
 | `docs/mobile-apps.md` | CobSci phone app: the installable app, and App Store / Google Play options and requirements |
 | `.github/workflows/release.yml` | Tag `v<N>` → builds the firmware and attaches the update file and the factory image to a GitHub Release |
@@ -30,12 +30,17 @@ CobSci is the company; CO2 & You is the sensor. Customers manage their sensors i
 - The platform tells each unit which build to run (pilot group first, then everyone). The unit checks
   the SHA-256, installs it in trial mode, and rolls back by itself if it can't reach the server
   within 20 minutes.
+- One build drives every screen. At start-up the unit uses the screen model staff assigned to it in
+  Admin, or else detects it (an OLED answers on I2C 0x3C; otherwise it is the 2.13″ e-ink), prints
+  `SCREEN: <model> (...)` and reports the model in every upload. New units are e-ink; the OLED units
+  are being retired (Admin › Fleet health lists those still in service). To add a screen, see
+  `Dsp_v1_Cloud/display.h` and `web/src/lib/screens.ts`.
 - At every start-up it takes a real CO2 measurement before joining Wi-Fi and prints the result
   (`SENSORTEST: ok co2=…` or `SENSORTEST: fail …`), which the factory flasher uses as its test.
 
 Building locally (Arduino IDE): ESP32 core 3.3.12, board ESP32-S3, Flash Size 16MB, Partition Scheme
 "16M Flash (3MB APP/9.9MB FATFS)", USB CDC On Boot Enabled, and the libraries WiFiManager,
-Adafruit SSD1306, Adafruit GFX, SparkFun SCD4x and ArduinoJson. A local build reports itself as
+Adafruit SSD1306, Adafruit GFX, GxEPD2, SparkFun SCD4x and ArduinoJson. A local build reports itself as
 version 1; the platform then updates it to the current release.
 
 ## Releasing firmware

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { buttonClass, cx } from '@/components/ui'
 import { LabelSheet } from '@/components/admin/provision-form'
 import { parseBootLog, type BootInfo } from '@/lib/boot-log'
+import { screenLabel } from '@/lib/screens'
 import type { FlashResult } from '@/app/admin/actions'
 
 type Step = 'idle' | 'connecting' | 'downloading' | 'erasing' | 'writing' | 'restarting' | 'reading' | 'registering' | 'done' | 'error'
@@ -20,9 +21,6 @@ const STEP_TEXT: Record<Step, string> = {
   done: 'Done',
   error: 'Stopped',
 }
-
-/** Firmware choice for the experimental e-ink build (served by /api/admin/factory-image?v=epaper). */
-const EINK = 'epaper'
 
 /**
  * The ESP32-S3's own USB (Espressif's vendor ID). The firmware prints its ID, key and test results
@@ -52,10 +50,10 @@ export function Flasher({
   register,
 }: {
   versions: { version: number; stage: string }[]
-  register: (input: { deviceId: string; secret: string; fw: number | null; sensorFound: boolean; screenFound: boolean; screenType?: string; sensorDetail?: string; notes?: string }) => Promise<FlashResult>
+  register: (input: { deviceId: string; secret: string; fw: number | null; sensorFound: boolean; screenFound: boolean; screenType?: string; screenModel?: string; sensorDetail?: string; notes?: string }) => Promise<FlashResult>
 }) {
   const [supported, setSupported] = useState<boolean | null>(null)
-  // A release number ("12") or EINK for the experimental e-ink build
+  // A release number ("12"). One build drives every screen; the board reports which one it has.
   const [choice, setChoice] = useState<string>(versions[0] ? String(versions[0].version) : '')
   const [notes, setNotes] = useState('')
   const [step, setStep] = useState<Step>('idle')
@@ -142,9 +140,8 @@ export function Flasher({
     return info
   }
 
-  /** What gets registered for a board; e-ink test boards are marked in the batch notes. */
+  /** What gets registered for a board. */
   function registration(info: BootInfo) {
-    const isEink = info.screenType === 'epaper'
     return {
       deviceId: info.deviceId!,
       secret: info.secret!,
@@ -152,8 +149,9 @@ export function Flasher({
       sensorFound: info.sensorFound,
       screenFound: info.screenFound,
       screenType: info.screenType ?? undefined,
+      screenModel: info.screenModel ?? undefined,
       sensorDetail: info.sensorTest?.detail,
-      notes: isEink ? ['E-ink test build', notes.trim()].filter(Boolean).join(' · ') : notes,
+      notes,
     }
   }
 
@@ -287,7 +285,6 @@ export function Flasher({
                 v{v.version} ({v.stage})
               </option>
             ))}
-            <option value={EINK}>E-ink test build (experimental)</option>
           </select>
         </label>
         <label className="min-w-48 flex-1 text-sm">
@@ -299,14 +296,10 @@ export function Flasher({
         </button>
       </div>
 
-      {choice === EINK && (
-        <p className="no-print rounded-xl border border-fair/40 bg-fair-soft px-4 py-3 text-sm">
-          <b>E-ink test build:</b> the newest firmware with the 2.13″ e-ink display in place of the OLED, built from the <code>display-experiment</code> branch.
-          Wire the e-ink HAT&apos;s 8-pin connector to GPIO <b>12</b> CLK, <b>11</b> DIN, <b>10</b> CS, <b>13</b> DC, <b>14</b> RST, <b>21</b> BUSY, 3V3 and GND (on the LAFVIN cable,{' '}
-          <b>black is VCC and red is GND</b>). These boards ignore over-the-air updates, so they stay on this build until flashed again, and they&apos;re marked
-          “E-ink test build” in their batch notes.
-        </p>
-      )}
+      <p className="no-print text-xs text-muted">
+        E-ink wiring: the HAT&apos;s 8-pin connector to GPIO <b>12</b> CLK, <b>11</b> DIN, <b>10</b> CS, <b>13</b> DC, <b>14</b> RST, <b>21</b> BUSY, 3V3 and GND (on the LAFVIN cable,{' '}
+        <b>black is VCC and red is GND</b>). Releases that drive both screens report which one the board has below.
+      </p>
 
       {step !== 'idle' && (
         <div className="no-print rounded-xl border border-line bg-surface-2 p-4">
@@ -337,7 +330,7 @@ export function Flasher({
                       ? 'measuring…'
                       : '…'}
               </dd>
-              <dt className="text-muted">{boot.screenType === 'epaper' ? 'Screen (e-ink)' : 'Screen (0x3C)'}</dt>
+              <dt className="text-muted">{boot.screenModel ? `Screen (${screenLabel(boot.screenModel)})` : boot.screenType === 'epaper' ? 'Screen (e-ink)' : 'Screen (0x3C)'}</dt>
               <dd className={boot.screen !== null ? (boot.screenFound ? 'text-good' : 'font-semibold text-danger') : ''}>{boot.screen !== null ? (boot.screenFound ? '✓ found' : '✕ not found') : '…'}</dd>
             </dl>
           )}

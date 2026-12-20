@@ -4,6 +4,7 @@ import { normalizeDeviceId, DEVICE_ID_RE } from './devices'
 import { rateLimit } from './ratelimit'
 import { otaOfferFor, type OtaOffer } from './firmware'
 import { evaluateCo2, resolveOffline } from './alerts'
+import { cleanScreenCode } from './screens'
 
 export type ApiResult = { status: number; body: Record<string, unknown> }
 
@@ -73,7 +74,7 @@ export async function handleEnroll(raw: string, ip: string): Promise<ApiResult> 
  *   X-Device-Id: esp32-AABBCCDDEEFF
  *   X-Timestamp: unix seconds
  *   X-Signature: hex HMAC-SHA256(secret, "<device id>\n<timestamp>\n<raw body>")
- *   body: {"fw":7,"rssi":-61,"readings":[[unix_ts, co2_ppm, temp_c, humidity_pct], ...]}
+ *   body: {"fw":7,"rssi":-61,"screen":"epd-250x122","readings":[[unix_ts, co2_ppm, temp_c, humidity_pct], ...]}
  */
 export async function handleReadings(raw: string, h: { deviceId: string | null; ts: string | null; sig: string | null }, ip: string): Promise<ApiResult> {
   const id = normalizeDeviceId(h.deviceId ?? '')
@@ -112,6 +113,8 @@ export async function handleReadings(raw: string, h: { deviceId: string | null; 
   const rssi = Number.isInteger(body.rssi) ? body.rssi : null
   // Firmware v10+: CO2 sensor health and a note about the device's last problem.
   const sensor = ['ok', 'no_data', 'missing'].includes(body.sensor) ? (body.sensor as string) : null
+  // Firmware that drives both screens: which screen this unit has (see src/lib/screens.ts).
+  const screen = cleanScreenCode(body.screen)
   const note = typeof body.note === 'string' && body.note.trim() ? body.note.replace(/[^\x20-\x7e]/g, '').slice(0, 120) : null
   const list: unknown[] = Array.isArray(body.readings) ? body.readings.slice(0, MAX_READINGS) : []
 
@@ -157,6 +160,10 @@ export async function handleReadings(raw: string, h: { deviceId: string | null; 
     }
     ota = await otaOfferFor({ id, fw_version: fw ?? dev.fw_version, pilot: dev.pilot, target_fw: dev.target_fw }, c)
   })
+  // Outside the transaction so an upload never fails over it (e.g. before migration 010 has run).
+  if (screen && screen !== dev.screen) {
+    await q('UPDATE devices SET screen = $2 WHERE id = $1', [id, screen]).catch((e) => console.warn('screen not saved (run migration 010?)', e?.message))
+  }
 
   return {
     status: 200,
@@ -168,6 +175,9 @@ export async function handleReadings(raw: string, h: { deviceId: string | null; 
       name: dev.house_id ? (dev.room_name ?? '') : '',
       // Screen and LED on/off, set by the owner in the portal (firmware v8+).
       display: dev.display_on !== false,
+      // Screen model staff assigned in Admin, "" = the device detects it. Firmware that drives
+      // both screens saves it and restarts if it changes the screen in use; older firmware ignores it.
+      screen: dev.screen_assigned ?? '',
       ota,
     },
   }

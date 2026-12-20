@@ -20,8 +20,8 @@ export async function enroll(d: { id: string; secret: string }) {
   return handleEnroll(JSON.stringify({ device_id: d.id, secret: d.secret, fw: 1 }), '1.2.3.4')
 }
 
-export async function upload(d: { id: string; secret: string }, readings: number[][], opts: { fw?: number; ts?: number; badSig?: boolean } = {}) {
-  const body = JSON.stringify({ fw: opts.fw ?? 1, rssi: -60, readings })
+export async function upload(d: { id: string; secret: string }, readings: number[][], opts: { fw?: number; ts?: number; badSig?: boolean; screen?: string } = {}) {
+  const body = JSON.stringify({ fw: opts.fw ?? 1, rssi: -60, ...(opts.screen !== undefined ? { screen: opts.screen } : {}), readings })
   const ts = String(opts.ts ?? Math.floor(Date.now() / 1000))
   let sig = hmacHex(d.secret, `${d.id}\n${ts}\n${body}`)
   if (opts.badSig) sig = sig.replace(/^./, sig[0] === 'a' ? 'b' : 'a')

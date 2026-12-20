@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { q, one } from '@/lib/db'
 import { normalizeDeviceId } from '@/lib/devices'
 import { otaOfferFor } from '@/lib/firmware'
+import { SCREEN_MODELS, screenLabel } from '@/lib/screens'
 import { timeAgo, isOnline, fmtTemp } from '@/lib/units'
 import { Card, PageHeader, Field, Input, Select, Badge, Table, Textarea } from '@/components/ui'
 import { ActionForm } from '@/components/forms'
@@ -58,6 +59,12 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
           <dl className="grid grid-cols-2 gap-1 text-sm">
             <dt className="text-muted">Firmware</dt><dd>v{d.fw_version ?? '?'} (flashed v{d.fw_provisioned ?? '?'})</dd>
             <dt className="text-muted">Signal</dt><dd>{d.last_rssi ?? '—'} dBm</dd>
+            <dt className="text-muted">Screen</dt>
+            <dd>
+              {d.screen ? screenLabel(d.screen) : 'not reported (firmware before the e-ink release)'}
+              {d.screen_assigned && ` · assigned ${screenLabel(d.screen_assigned)}`}
+              {d.screen_assigned && d.screen && d.screen_assigned !== d.screen && ' (switches on its next upload)'}
+            </dd>
             <dt className="text-muted">Screen &amp; light</dt><dd>{d.display_on === false ? 'off (customer setting)' : 'on'}</dd>
             <dt className="text-muted">Latest</dt><dd>{d.last_co2 ?? '—'} ppm · {fmtTemp(d.last_temp_c, 'F')}</dd>
             <dt className="text-muted">CO2 sensor</dt><dd>{d.sensor_state ?? 'not reported (firmware before v10)'}{d.last_reading_at && ` · last reading ${timeAgo(d.last_reading_at)}`}</dd>
@@ -114,6 +121,18 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
             </ActionForm>
             <ActionForm action={deviceAction} submit={d.pilot ? 'Remove from pilot group' : 'Add to pilot group'} kind="secondary" size="sm">
               {hidden}<input type="hidden" name="action" value="pilot" />
+            </ActionForm>
+            <h3 className="pt-2 text-sm font-semibold">Screen hardware</h3>
+            <p className="text-xs text-muted">
+              The firmware detects the OLED and the 2.13″ e-ink by itself. Assign a model only for hardware it can&apos;t tell apart (other e-ink sizes);
+              the unit restarts to use it after its next upload.
+            </p>
+            <ActionForm action={deviceAction} submit="Set screen" kind="secondary" size="sm" inline>
+              {hidden}<input type="hidden" name="action" value="screen" />
+              <Select name="screen" defaultValue={d.screen_assigned ?? ''} className="w-auto" aria-label="Screen model">
+                <option value="">Auto-detect</option>
+                {SCREEN_MODELS.map((m) => <option key={m.code} value={m.code}>{m.label}</option>)}
+              </Select>
             </ActionForm>
             <h3 className="pt-2 text-sm font-semibold">Credential</h3>
             <div className="flex flex-wrap gap-2">

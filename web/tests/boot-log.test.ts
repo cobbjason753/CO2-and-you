@@ -89,3 +89,14 @@ describe('e-ink test build', () => {
     expect(parseBootLog(LOG).screenType).toBe('oled')
   })
 })
+
+describe('screen model (firmware that drives both screens)', () => {
+  it('reads the model the board picked', () => {
+    const log = LOG.replace('I2C scan done\n', 'I2C scan done\nSCREEN: epd-250x122 (auto-detected)\n')
+    expect(parseBootLog(log).screenModel).toBe('epd-250x122')
+  })
+
+  it('is null for older firmware', () => {
+    expect(parseBootLog(LOG).screenModel).toBeNull()
+  })
+})

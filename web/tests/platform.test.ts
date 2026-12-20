@@ -37,6 +37,23 @@ describe('device ingest', () => {
     expect(dev.ingest_errors).toBe(2)
   })
 
+  it('records the screen a device reports and sends back the model staff assigned', async () => {
+    const d = await provisioned()
+    await enroll(d)
+    let r = await upload(d, [], { screen: 'epd-250x122' })
+    expect(r.status).toBe(200)
+    expect(r.body.screen).toBe('') // nothing assigned: the device detects it
+    expect((await one('SELECT screen FROM devices WHERE id = $1', [d.id])).screen).toBe('epd-250x122')
+
+    await q(`UPDATE devices SET screen_assigned = 'oled-128x64' WHERE id = $1`, [d.id])
+    r = await upload(d, [])
+    expect(r.body.screen).toBe('oled-128x64')
+    // Older firmware sends no screen: what's stored stays; junk is ignored.
+    expect((await one('SELECT screen FROM devices WHERE id = $1', [d.id])).screen).toBe('epd-250x122')
+    await upload(d, [], { screen: 'DROP TABLE; --' })
+    expect((await one('SELECT screen FROM devices WHERE id = $1', [d.id])).screen).toBe('epd-250x122')
+  })
+
   it('flags unassigned devices without writing readings to any house', async () => {
     const d = await provisioned()
     await enroll(d)
