@@ -1,0 +1,78 @@
+# Builds the EXPERIMENTAL e-ink (2.13" e-paper) firmware from this branch and publishes its factory
+# image to a fixed pre-release, "epaper-test", so Admin > Provisioning > Flash & register can offer
+# it as "E-ink test build". The file is replaced on every push; the link never changes or expires.
+#
+# - Not a v<N> tag, so release.yml (OTA releases) never runs for it, and it is a pre-release, so it
+#   never shows up as the "latest" release.
+# - FW_VERSION is the newest v<N> release this branch is based on, so the flasher applies the same
+#   factory test (v12+: real CO2 measurement). The e-paper build has OTA installs disabled
+#   (display_config.h), so the fleet release can't overwrite a test unit.
+name: E-ink test image
+
+on:
+  push:
+    branches: [display-experiment]
+    paths: ['Dsp_v1_Cloud/**', '.github/workflows/epaper-test-image.yml']
+
+permissions:
+  contents: write   # create/update the epaper-test pre-release
+
+concurrency:
+  group: epaper-test-image
+  cancel-in-progress: true
+
+env:
+  SKETCH: Dsp_v1_Cloud
+  ESP32_CORE: esp32:esp32@3.3.12
+  FQBN: esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB
+  TAG: epaper-test
+  ASSET: firmware-epaper-factory.bin
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Base version (newest v<N> release)
+        id: ver
+        run: |
+          V=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+                -q '[.[] | select(.prerelease | not) | .tag_name | select(test("^v[0-9]+$")) | ltrimstr("v") | tonumber] | max')
+          [[ "$V" =~ ^[0-9]+$ ]] || { echo "No v<N> release found"; exit 1; }
+          echo "Building e-ink test image as firmware v$V"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Install ESP32 core and libraries
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install "$ESP32_CORE"
+          arduino-cli lib install "WiFiManager" "Adafruit SSD1306" "Adafruit GFX Library" "SparkFun SCD4x Arduino Library" "ArduinoJson" "GxEPD2"
+
+      - name: Compile (DISPLAY_TYPE=2, e-paper)
+        run: |
+          arduino-cli compile --fqbn "$FQBN" --output-dir build \
+            --build-property "compiler.cpp.extra_flags=-DDISPLAY_TYPE=2 -DFW_VERSION=${{ steps.ver.outputs.version }}" \
+            "$SKETCH"
+
+      - name: Make factory image
+        run: |
+          APP=$(stat -c%s "build/$SKETCH.ino.bin")
+          head -c $((0x10000 + APP)) "build/$SKETCH.ino.merged.bin" > "$ASSET"
+          cmp -n "$APP" -i 0x10000:0 "$ASSET" "build/$SKETCH.ino.bin" && echo "app matches"
+          ls -l "$ASSET"
+
+      - name: Publish to the epaper-test pre-release
+        run: |
+          NOTES="Experimental e-ink (2.13\" e-paper) build of firmware v${{ steps.ver.outputs.version }} from branch display-experiment, commit ${GITHUB_SHA::7}. OTA installs disabled. Flash it from Admin > Provisioning > Flash & register > E-ink test build."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --prerelease --notes "$NOTES"
+          else
+            gh release create "$TAG" --prerelease --target "$GITHUB_SHA" --title "E-ink test build" --notes "$NOTES"
+          fi
+          gh release upload "$TAG" "$ASSET" --clobber
