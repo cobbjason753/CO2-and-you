@@ -60,6 +60,7 @@ static bool makeFor(ScreenModel model, Panel& out) {
 
 static Panel panel;
 static Adafruit_GFX* g = nullptr;   // drawing target (the panel's frame buffer)
+void wake();
 
 static bool epdOK = false;
 static bool asleep = false;

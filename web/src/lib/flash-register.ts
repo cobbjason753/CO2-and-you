@@ -2,6 +2,7 @@ import { q, one, tx } from './db'
 import { encrypt } from './crypto'
 import { provisionDevice, normalizeDeviceId, DEVICE_ID_RE } from './devices'
 import { audit, type Actor } from './audit'
+import { cleanScreenCode } from './screens'
 
 export type FlashInput = {
   deviceId: string
@@ -9,7 +10,8 @@ export type FlashInput = {
   fw: number | null
   sensorFound: boolean
   screenFound: boolean
-  screenType?: string // 'oled' or 'epaper' (e-ink test build), from the start-up log
+  screenType?: string // 'oled' or 'epaper', from the start-up log
+  screenModel?: string // e.g. 'epd-250x122', from "SCREEN: …" in the start-up log
   sensorDetail?: string // v12+: the SENSORTEST result, e.g. 'co2=612 temp=21.3 hum=44.0'
   notes?: string
 }
@@ -39,7 +41,8 @@ export async function registerFlashed(input: FlashInput, actor: Actor, ip = ''):
   if (!/^[0-9a-f]{64}$/.test(secret)) return { ok: false, error: 'The board did not report a valid key.' }
   const testResult: 'pass' | 'fail' = input.sensorFound && input.screenFound ? 'pass' : 'fail'
   const fw = Number.isInteger(input.fw) ? input.fw : null
-  const details = { fw, test_result: testResult, sensor: input.sensorFound, sensor_test: input.sensorDetail?.slice(0, 120) ?? null, screen: input.screenFound, screen_type: input.screenType === 'epaper' ? 'epaper' : input.screenType === 'oled' ? 'oled' : null, via: 'browser flasher' }
+  const screenModel = cleanScreenCode(input.screenModel)
+  const details = { fw, test_result: testResult, sensor: input.sensorFound, sensor_test: input.sensorDetail?.slice(0, 120) ?? null, screen: input.screenFound, screen_type: input.screenType === 'epaper' ? 'epaper' : input.screenType === 'oled' ? 'oled' : null, screen_model: screenModel, via: 'browser flasher' }
 
   const existing = await one<{ house_id: string | null }>('SELECT house_id FROM devices WHERE id = $1', [id])
   if (existing) {
@@ -52,6 +55,7 @@ export async function registerFlashed(input: FlashInput, actor: Actor, ip = ''):
       )
       await audit(actor, 'device.reflash', { type: 'device', id }, details, ip, c)
     })
+    if (screenModel) await saveScreen(id, screenModel)
     return {
       ok: true,
       deviceId: id,
@@ -70,6 +74,7 @@ export async function registerFlashed(input: FlashInput, actor: Actor, ip = ''):
     await audit(actor, 'device.provision', { type: 'device', id }, { ...details, secret_pinned: true }, ip, c)
     return r
   })
+  if (screenModel) await saveScreen(id, screenModel)
   return {
     ok: true,
     deviceId: id,
@@ -81,4 +86,9 @@ export async function registerFlashed(input: FlashInput, actor: Actor, ip = ''):
         ? 'Registered. Print its label.'
         : 'Registered as FAILED factory test — no label. Check the CO2 sensor (it must give a real measurement) and the screen, then flash it again.',
   }
+}
+
+/** Records the screen the board reported. Separate and forgiving, so registering still works before migration 010. */
+async function saveScreen(id: string, screen: string) {
+  await q('UPDATE devices SET screen = $2 WHERE id = $1', [id, screen]).catch((e) => console.warn('screen not saved (run migration 010?)', e?.message))
 }

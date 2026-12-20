@@ -621,8 +621,8 @@ void handleServerReply(const String& reply) {
     devPrefs.putString("name", displayName);
     Serial.printf("API: name is now \"%s\"\n", displayName);
   }
-  // Screen model staff assigned to this unit in Admin ("" = auto-detect). Only sent by the server
-  // when set, for hardware the firmware can't tell apart by itself (e.g. other e-ink sizes).
+  // Screen model staff assigned to this unit in Admin, "" = auto-detect. Assigning is for hardware
+  // the firmware can't tell apart by itself (e.g. other e-ink sizes).
   if (doc["screen"].is<const char*>() && displayAssignModel(doc["screen"].as<const char*>())) {
     Serial.println("API: screen model changed; restarting to use it");
     delay(200);

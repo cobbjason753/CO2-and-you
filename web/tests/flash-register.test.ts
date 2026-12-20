@@ -21,6 +21,14 @@ describe('Flash & register', () => {
     expect((await handleEnroll(JSON.stringify({ device_id: d.id, secret: 'cd'.repeat(32), fw: 11 }), '')).status).toBe(409)
   })
 
+  it('records the screen model the board reported, on first registration and on re-flash', async () => {
+    const d = fakeDevice()
+    await registerFlashed({ deviceId: d.id, secret: d.secret, fw: 13, sensorFound: true, screenFound: true, screenType: 'epaper', screenModel: 'epd-250x122' }, actor)
+    expect((await one('SELECT screen FROM devices WHERE id = $1', [d.id])).screen).toBe('epd-250x122')
+    await registerFlashed({ deviceId: d.id, secret: 'ab'.repeat(32), fw: 13, sensorFound: true, screenFound: true, screenType: 'oled', screenModel: 'oled-128x64' }, actor)
+    expect((await one('SELECT screen FROM devices WHERE id = $1', [d.id])).screen).toBe('oled-128x64')
+  })
+
   it('fails the factory test without a CO2 sensor or screen', async () => {
     const d = fakeDevice()
     const r = await registerFlashed({ deviceId: d.id, secret: d.secret, fw: 11, sensorFound: false, screenFound: true }, actor)

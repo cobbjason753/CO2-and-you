@@ -49,3 +49,26 @@ export async function fleetHealth() {
   ])
   return { latest: latest?.v ?? null, offline, failing, outdated, weak, unknown, unclaimed, noReadings }
 }
+
+/**
+ * Screens in service (assigned or in stock), and the assigned units whose screen is being retired.
+ * null before migration 010 has run.
+ */
+export async function screenFleet(retiringCodes: string[]) {
+  try {
+    const [counts, retiring] = await Promise.all([
+      q<{ screen: string | null; n: number }>(
+        `SELECT screen, count(*)::int AS n FROM devices WHERE status IN ('assigned', 'in_stock') GROUP BY screen ORDER BY n DESC`,
+      ),
+      q(
+        `SELECT d.id, d.house_id, d.status, d.fw_version, d.last_seen_at, d.last_rssi, r.name AS room, d.screen
+           FROM devices d LEFT JOIN rooms r ON r.id = d.room_id
+          WHERE d.status = 'assigned' AND d.screen = ANY($1) ORDER BY d.last_seen_at DESC NULLS LAST LIMIT 200`,
+        [retiringCodes],
+      ),
+    ])
+    return { counts, retiring }
+  } catch {
+    return null
+  }
+}

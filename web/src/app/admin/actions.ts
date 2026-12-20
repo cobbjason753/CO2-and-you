@@ -13,6 +13,7 @@ import { randomToken, sha256 } from '@/lib/crypto'
 import { sendEmail } from '@/lib/email'
 import { env } from '@/lib/env'
 import { registerFlashed, type FlashInput, type FlashResult } from '@/lib/flash-register'
+import { isKnownScreen, screenLabel } from '@/lib/screens'
 import { run, str, int, UserError, type FormState } from '@/lib/action'
 import { applyEmailChange, normalizeEmail } from '@/lib/email-change'
 
@@ -137,6 +138,13 @@ export async function deviceAction(_: FormState, d: FormData): Promise<FormState
           msg = `v${v} will be offered on the device's next upload (within 5 minutes).`
           break
         }
+        case 'screen': {
+          const code = str(d, 'screen')
+          if (code && !isKnownScreen(code)) throw new UserError('Unknown screen model')
+          await q('UPDATE devices SET screen_assigned = $2 WHERE id = $1', [id, code || null], c)
+          msg = code ? `Screen set to ${screenLabel(code)}; the device switches after its next upload.` : 'Screen back to auto-detect.'
+          break
+        }
         case 'notes':
           await q('UPDATE devices SET notes = $2 WHERE id = $1', [id, str(d, 'notes')], c)
           msg = 'Notes saved.'
@@ -144,7 +152,7 @@ export async function deviceAction(_: FormState, d: FormData): Promise<FormState
         default:
           throw new UserError('Unknown action')
       }
-      await audit(actor, `device.${action}`, { type: 'device', id }, { from_house: dev.house_id, house: str(d, 'house') || undefined, version: str(d, 'version') || undefined }, ip, c)
+      await audit(actor, `device.${action}`, { type: 'device', id }, { from_house: dev.house_id, house: str(d, 'house') || undefined, version: str(d, 'version') || undefined, screen: action === 'screen' ? str(d, 'screen') || 'auto' : undefined }, ip, c)
     })
     return msg
   }, '/admin')
