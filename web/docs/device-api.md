@@ -44,8 +44,11 @@ Content-Type: application/json
 Body (up to 300 readings, oldest first; temperature in °C):
 
 ```json
-{ "fw": 8, "rssi": -61, "readings": [[1794939700, 712, 21.43, 44.2], [1794940000, 735, 21.47, 44.0]] }
+{ "fw": 8, "rssi": -61, "screen": "epd-250x122", "readings": [[1794939700, 712, 21.43, 44.2], [1794940000, 735, 21.47, 44.0]] }
 ```
+
+`screen` (firmware that drives both screens): the screen model in use, e.g. `oled-128x64` or
+`epd-250x122` (list in `src/lib/screens.ts`). Older firmware leaves it out.
 
 Reply 200:
 
@@ -56,6 +59,7 @@ Reply 200:
   "claimed": true,
   "name": "Kitchen",
   "display": true,
+  "screen": "",
   "ota": { "version": 9, "url": "https://…/firmware-v9.bin", "sha256": "<64 hex>", "size": 1203456 }
 }
 ```
@@ -64,7 +68,9 @@ Reply 200:
   are acknowledged but not stored; the device should treat them as sent.
 - `name` — the room name set in the portal (`""` until named). Shown on the device screen.
 - `display` — the owner's "Screen & light" setting from the portal. `false` = turn the
-  OLED and LED off (firmware v8+; setup screens still show).
+  screen and LED off (firmware v8+; setup screens still show).
+- `screen` — the screen model staff assigned to this unit in Admin, or `""` to let the unit detect
+  it. Firmware that drives both screens saves it and restarts if that changes the screen in use.
 - `ota` — `null` unless staff have a newer build for this device (pilot group, general
   release, or a forced version — which may be older, to roll back). The firmware downloads it,
   checks the SHA-256, installs it in trial mode and rolls back if it can't upload within 20 min.
