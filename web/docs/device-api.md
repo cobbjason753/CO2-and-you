@@ -57,6 +57,7 @@ Reply 200:
   "accepted": 2,
   "received": 2,
   "claimed": true,
+  "claim_code": "",
   "name": "Kitchen",
   "display": true,
   "screen": "",
@@ -66,6 +67,9 @@ Reply 200:
 
 - `claimed: false` — the unit isn't in any house yet (gift, retail, packing error). Readings
   are acknowledged but not stored; the device should treat them as sent.
+- `claim_code` — 8 characters for a unit that isn't in a house, `""` otherwise. The e-ink screen shows
+  it on the right with a QR code for `https://app.cobsci.com/C/<code>` (sent in capitals, so the QR
+  stays small). Works for 24 h; the server replaces it at 22 h and after every change of owner.
 - `name` — the room name set in the portal (`""` until named). Shown on the device screen.
 - `display` — the owner's "Screen & light" setting from the portal. `false` = turn the
   screen and LED off (firmware v8+; setup screens still show).

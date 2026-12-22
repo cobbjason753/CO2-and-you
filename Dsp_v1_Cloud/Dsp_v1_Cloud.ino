@@ -32,6 +32,8 @@ char apPassword[12];
 const int NAME_MAX_LEN = 40;
 char displayName[NAME_MAX_LEN + 1] = "";   // "" = not named yet
 bool claimed = false;                      // server says this device belongs to a house
+char claimCode[9] = "";                   // code to show while unclaimed; RAM only, the server repeats it
+unsigned long claimShownSince = 0;         // millis() when a code first appeared
 bool displayOn = true;                     // owner's "Screen & light" setting from the portal (NVS-backed)
 char legacyLocation[33] = "";
 Preferences setupPrefs;
@@ -70,6 +72,10 @@ long lastWindowDone = -1;                   // (epoch / UPLOAD_PERIOD_S) of the 
 const unsigned long FIRST_CHECKIN_MS = 90UL * 1000UL;
 const unsigned long BOOT_GRACE_MS    = 10UL * 60UL * 1000UL;
 bool bootCheckinOk = false;
+// Someone may be adding the unit right now, so for the first half hour a claim code is on the
+// screen, check in every 2 min: the normal screen then returns soon after they add it.
+const unsigned long CLAIM_POLL_MS    = 2UL * 60UL * 1000UL;
+const unsigned long CLAIM_POLL_FOR_MS = 30UL * 60UL * 1000UL;
 const unsigned long SENSOR_STALE_MS  = 15UL * 60UL * 1000UL;
 unsigned long lastServerOk = 0;        // millis() of the last 200 from the server
 unsigned long lastReadingMillis = 0;   // millis() of the last successful CO2 reading (0 = none yet)
@@ -315,6 +321,7 @@ void updateDisplay() {
   st.hum = st.hasReading ? history[lastIdx].hum : 0;
   st.name = displayName;
   st.deviceId = DEVICE_ID;
+  st.claimCode = claimCode;
   st.mode = displayMode;
   if (lastEnrollCode == 404)  st.link = LINK_NOT_REGISTERED;
   else if (!serverAnswered)   st.link = LINK_CONNECTING;
@@ -499,6 +506,7 @@ void enrollWithServer() {
 bool checkinDue() {
   if (lastUploadAttempt && millis() - lastUploadAttempt < UPLOAD_RETRY_MS) return false;
   if (!bootCheckinOk && millis() >= FIRST_CHECKIN_MS && millis() < BOOT_GRACE_MS) return true;
+  if (claimCode[0] && millis() - claimShownSince < CLAIM_POLL_FOR_MS && millis() - lastServerOk >= CLAIM_POLL_MS) return true;
   time_t now;
   time(&now);
   if (now < 1700000000) {   // clock not set yet (NTP unreachable): plain half-hour timer
@@ -601,6 +609,13 @@ void handleServerReply(const String& reply) {
   if (isClaimed != claimed) {
     claimed = isClaimed;
     devPrefs.putBool("claimed", claimed);
+  }
+  const char* code = isClaimed ? "" : (doc["claim_code"] | "");
+  if (strlen(code) != 8) code = "";
+  if (strcmp(code, claimCode) != 0) {
+    if (!claimCode[0]) claimShownSince = millis();
+    strlcpy(claimCode, code, sizeof(claimCode));
+    Serial.println(claimCode[0] ? "API: not in a house; showing a claim code" : "API: claim code cleared");
   }
   bool wantDisplay = doc["display"] | true;
   if (wantDisplay != displayOn) {

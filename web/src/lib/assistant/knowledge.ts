@@ -68,6 +68,7 @@ Sensors ordered from CobSci are linked to the customer's house when they ship. A
 - "Starting..." / "Checking CO2 sensor": normal for the first seconds after power-up.
 - "SETUP" with a QR code: it isn't connected to WiFi. Follow setup step 2. If it keeps coming back after setup, the WiFi password was probably wrong or the network is 5 GHz-only.
 - "Connecting... Sending first readings to CobSci": it has WiFi and is reaching our servers for the first time. Give it a few minutes.
+- CO2 on the left and a QR code with an 8-character code on the right (e-ink screens): it works but isn't in anyone's house. A house owner scans the QR code with a phone camera, or enters the code under Settings. The code changes daily. After adding it, the normal screen returns within a couple of minutes, or up to 30 minutes if the sensor has been on for a while.
 - "Not linked yet — Add it at cobsci.com with the claim code on its label": it reaches our servers but isn't in anyone's house. Claim it under Settings with the label's claim code.
 - "Not named yet — Name this room in the CobSci app": working; give it a room name in the app.
 - "Not registered — Contact support with esp32-…": our system doesn't recognise this unit. Contact support (the code shown is its device ID).
