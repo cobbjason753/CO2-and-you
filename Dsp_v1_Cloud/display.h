@@ -31,6 +31,7 @@ struct DashState {
   const char* name;      // room name from the portal, "" = not named
   LinkState link;
   const char* deviceId;
+  const char* claimCode; // 8 characters from the server while the unit isn't in a house, "" = none
   int mode;              // OLED rotation: 0 CO2, 1 temp, 2 humidity, 3 link status
 };
 

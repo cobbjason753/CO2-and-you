@@ -268,3 +268,65 @@ describe('check-ins without readings (firmware v10)', () => {
     expect((await one('SELECT sensor_state FROM devices WHERE id = $1', [d.id])).sensor_state).toBe('ok')
   })
 })
+
+describe('claim code on the e-ink screen', () => {
+  const newHouse = async () => {
+    const u = await one(`INSERT INTO users (email) VALUES (gen_random_uuid() || '@example.com') RETURNING id`)
+    return { user: u.id as string, house: await tx((c) => createHouse(c, u.id)) }
+  }
+  const codeOf = async (d: { id: string; secret: string }) => (await upload(d, [])).body.claim_code as string
+
+  it('repeats one code while unclaimed, adds the sensor with it, then stops', async () => {
+    const d = await provisioned()
+    await enroll(d)
+    const code = await codeOf(d)
+    expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{8}$/)
+    expect(await codeOf(d)).toBe(code)
+    const a = await newHouse()
+    const r = await claimDevice(a.user, a.house, `${code.slice(0, 4)} ${code.slice(4).toLowerCase()}`, 'Office')
+    expect(r).toEqual({ ok: true, deviceId: d.id })
+    expect((await upload(d, [])).body).toMatchObject({ claimed: true, claim_code: '', name: 'Office' })
+    const b = await newHouse()
+    expect((await claimDevice(b.user, b.house, code, '')).ok).toBe(false)
+
+    // Given away: the old code stays dead, the screen comes back on with a new one
+    await q('UPDATE devices SET display_on = false WHERE id = $1', [d.id])
+    await tx((c) => unassignDevice(c, d.id))
+    expect((await claimDevice(a.user, a.house, code, '')).ok).toBe(false)
+    const next = (await upload(d, [])).body
+    expect(next.display).toBe(true)
+    expect(next.claim_code).not.toBe(code)
+    expect((await claimDevice(b.user, b.house, next.claim_code as string, '')).ok).toBe(true)
+  })
+
+  it('expires, is replaced before that, and is withheld from units that cannot be claimed', async () => {
+    const d = await provisioned()
+    await enroll(d)
+    const code = await codeOf(d)
+    await q(`UPDATE screen_codes SET created_at = now() - interval '23 hours' WHERE device_id = $1`, [d.id])
+    expect(await codeOf(d)).not.toBe(code)
+    const last = await codeOf(d)
+    await q(`UPDATE screen_codes SET created_at = now() - interval '25 hours' WHERE device_id = $1`, [d.id])
+    const a = await newHouse()
+    expect((await claimDevice(a.user, a.house, last, '')).ok).toBe(false)
+
+    const bad = await provisioned({ test: 'fail' })
+    await enroll(bad)
+    expect(await codeOf(bad)).toBe('')
+  })
+
+  it('check-ins and label codes keep working before migration 011', async () => {
+    const d = await provisioned()
+    await enroll(d)
+    await q('ALTER TABLE screen_codes RENAME TO screen_codes_off')
+    try {
+      const r = await upload(d, [])
+      expect(r.status).toBe(200)
+      expect(r.body.claim_code).toBe('')
+      const a = await newHouse()
+      expect((await claimDevice(a.user, a.house, d.claimCode, '')).ok).toBe(true)
+    } finally {
+      await q('ALTER TABLE screen_codes_off RENAME TO screen_codes')
+    }
+  })
+})

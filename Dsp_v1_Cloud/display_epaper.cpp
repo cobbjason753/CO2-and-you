@@ -207,6 +207,32 @@ static const char* co2Level(int ppm) {   // same thresholds as the status LED
   return "Ventilate";
 }
 
+// CO2 number and level word, in the left part of the screen.
+static void drawCo2(int co2) {
+  printSmall("CO2", 4, 27);
+  char buf[16];
+  snprintf(buf, sizeof(buf), "%d", co2);
+  g->setFont(&FreeSansBold24pt7b);
+  g->setCursor(2, 72);
+  g->print(buf);
+  int afterNum = g->getCursorX();
+  g->setFont(&FreeSans9pt7b);
+  g->setCursor(afterNum + 3, 72);
+  g->print("ppm");
+
+  // Level word; "Ventilate" in a black box so it stands out across the room
+  const char* lvl = co2Level(co2);
+  g->setFont(&FreeSansBold12pt7b);
+  int lw = textWidth(lvl);
+  if (co2 >= 1000) {
+    g->fillRoundRect(2, 77, lw + 10, 22, 3, GxEPD_BLACK);
+    g->setTextColor(GxEPD_WHITE);
+  }
+  g->setCursor(7, 95);
+  g->print(lvl);
+  g->setTextColor(GxEPD_BLACK);
+}
+
 static void linkFooter(const DashState& s, char* out, size_t n) {
   switch (s.link) {
     case LINK_NOT_REGISTERED: snprintf(out, n, "Not registered: %s", s.deviceId); break;
@@ -217,78 +243,7 @@ static void linkFooter(const DashState& s, char* out, size_t n) {
   }
 }
 
-void dashboard(const DashState& s) {
-  char footer[64];
-  linkFooter(s, footer, sizeof(footer));
-  int co2 = (int)lroundf(s.co2);
-  char key[160];
-  // CO2 is drawn exactly, but only redrawn when it moves into a new 10 ppm step, so the panel
-  // gets fewer partial updates (and less ghosting) while the reading drifts by a few ppm.
-  snprintf(key, sizeof(key), "D|%d|%d|%d|%s|%.1f|%d|%s|%s",
-           s.sensorOK, s.hasReading, (co2 + 5) / 10, co2Level(co2), s.tempF, (int)lroundf(s.hum), s.name, footer);
-  if (!beginScreen(key)) return;
-
-  drawHeader(s.name);
-
-  if (!s.sensorOK || !s.hasReading) {
-    g->setFont(&FreeSansBold12pt7b);
-    printCentered(!s.sensorOK ? "Sensor error" : "Warming up...", 66);
-    g->setFont(&FreeSans9pt7b);
-    if (!s.sensorOK) printCentered("Check wiring", 92);
-  } else {
-    // Left: CO2
-    printSmall("CO2", 4, 27);
-    char buf[16];
-    snprintf(buf, sizeof(buf), "%d", co2);
-    g->setFont(&FreeSansBold24pt7b);
-    g->setCursor(2, 72);
-    g->print(buf);
-    int afterNum = g->getCursorX();
-    g->setFont(&FreeSans9pt7b);
-    g->setCursor(afterNum + 3, 72);
-    g->print("ppm");
-
-    // Level word; "Ventilate" in a black box so it stands out across the room
-    const char* lvl = co2Level(co2);
-    g->setFont(&FreeSansBold12pt7b);
-    int lw = textWidth(lvl);
-    if (co2 >= 1000) {
-      g->fillRoundRect(2, 77, lw + 10, 22, 3, GxEPD_BLACK);
-      g->setTextColor(GxEPD_WHITE);
-    }
-    g->setCursor(7, 95);
-    g->print(lvl);
-    g->setTextColor(GxEPD_BLACK);
-
-    // Right column: temperature and humidity
-    const int cx = 166;
-    g->drawFastVLine(cx - 8, 26, 72, GxEPD_BLACK);
-    printSmall("TEMP", cx, 27);
-    g->setFont(&FreeSansBold12pt7b);
-    snprintf(buf, sizeof(buf), "%.1f", s.tempF);
-    g->setCursor(cx, 56);
-    g->print(buf);
-    int dx = g->getCursorX();
-    g->drawCircle(dx + 4, 41, 3, GxEPD_BLACK);   // degree sign (not in the GFX fonts)
-    g->setFont(&FreeSans9pt7b);
-    g->setCursor(dx + 9, 56);
-    g->print("F");
-
-    printSmall("HUMIDITY", cx, 64);
-    g->setFont(&FreeSansBold12pt7b);
-    snprintf(buf, sizeof(buf), "%d%%", (int)lroundf(s.hum));
-    g->setCursor(cx, 93);
-    g->print(buf);
-  }
-
-  if (footer[0]) {
-    g->drawFastHLine(0, 104, W, GxEPD_BLACK);
-    printSmall(footer, 4, 110);
-  }
-  push();
-}
-
-// ---- Setup portal: QR and join details on one screen ----
+// ---- QR code and fitted text ----
 static int qrX = 0, qrY = 0, qrBox = 0;
 
 static void drawQr(esp_qrcode_handle_t qr) {
@@ -321,6 +276,107 @@ static void printFit(const char* s, int x, int baselineY, int maxW, int first = 
   printSmall(s, x, baselineY - 8);
 }
 
+// ---- Not in anyone's house yet: CO2 on the left, claim code on the right ----
+static void claimScreen(const DashState& s, int co2) {
+  char key[96];
+  snprintf(key, sizeof(key), "C|%d|%d|%d|%s|%.1f|%d|%s", s.sensorOK, s.hasReading, (co2 + 5) / 10,
+           co2Level(co2), s.tempF, (int)lroundf(s.hum), s.claimCode);
+  if (!beginScreen(key)) return;
+
+  const int split = 147;   // left part fits "1240 ppm"; right part fits the QR code and the code
+  g->setFont(&FreeSans9pt7b);
+  g->setCursor(4, 15);
+  g->print("CO2 & You");
+  g->drawFastHLine(0, 21, split - 5, GxEPD_BLACK);
+  if (!s.sensorOK) {
+    printFit("Sensor error", 4, 66, split - 8, 1);
+  } else if (!s.hasReading) {
+    printFit("Warming up...", 4, 66, split - 8, 1);
+  } else {
+    drawCo2(co2);
+    char line[32];
+    snprintf(line, sizeof(line), "%.1f F   %d%% humidity", s.tempF, (int)lroundf(s.hum));
+    printSmall(line, 4, 110);
+  }
+
+  g->drawFastVLine(split, 2, H - 4, GxEPD_BLACK);
+  const int cx = split + 1 + (W - split - 1) / 2;   // middle of the right part
+  printSmall("Scan to add", cx - 33, 0);
+  // All capitals: QR's compact alphanumeric mode, so version 2 (25x25) fits -> 75 px at 3x.
+  char url[48];
+  snprintf(url, sizeof(url), "HTTPS://APP.COBSCI.COM/C/%s", s.claimCode);
+  qrBox = 84; qrX = cx - qrBox / 2; qrY = 9;
+  esp_qrcode_config_t cfg = { drawQr, 2, ESP_QRCODE_ECC_LOW };
+  esp_qrcode_generate(&cfg, url);
+  // The code for typing in, in two groups of four (built-in font at 2x: every letter is distinct)
+  char half[5];
+  g->setFont(nullptr);
+  g->setTextSize(2);
+  strlcpy(half, s.claimCode, sizeof(half));
+  g->setCursor(cx - 48, 95);
+  g->print(half);
+  g->setCursor(cx + 2, 95);
+  g->print(s.claimCode + 4);
+  g->setTextSize(1);
+  printSmall("app.cobsci.com", cx - 42, 113);
+  push();
+}
+
+void dashboard(const DashState& s) {
+  char footer[64];
+  linkFooter(s, footer, sizeof(footer));
+  int co2 = (int)lroundf(s.co2);
+  if (s.link == LINK_NOT_LINKED && s.claimCode[0]) {
+    claimScreen(s, co2);
+    return;
+  }
+  char key[160];
+  // CO2 is drawn exactly, but only redrawn when it moves into a new 10 ppm step, so the panel
+  // gets fewer partial updates (and less ghosting) while the reading drifts by a few ppm.
+  snprintf(key, sizeof(key), "D|%d|%d|%d|%s|%.1f|%d|%s|%s",
+           s.sensorOK, s.hasReading, (co2 + 5) / 10, co2Level(co2), s.tempF, (int)lroundf(s.hum), s.name, footer);
+  if (!beginScreen(key)) return;
+
+  drawHeader(s.name);
+
+  if (!s.sensorOK || !s.hasReading) {
+    g->setFont(&FreeSansBold12pt7b);
+    printCentered(!s.sensorOK ? "Sensor error" : "Warming up...", 66);
+    g->setFont(&FreeSans9pt7b);
+    if (!s.sensorOK) printCentered("Check wiring", 92);
+  } else {
+    drawCo2(co2);
+
+    // Right column: temperature and humidity
+    const int cx = 166;
+    g->drawFastVLine(cx - 8, 26, 72, GxEPD_BLACK);
+    printSmall("TEMP", cx, 27);
+    char buf[16];
+    g->setFont(&FreeSansBold12pt7b);
+    snprintf(buf, sizeof(buf), "%.1f", s.tempF);
+    g->setCursor(cx, 56);
+    g->print(buf);
+    int dx = g->getCursorX();
+    g->drawCircle(dx + 4, 41, 3, GxEPD_BLACK);   // degree sign (not in the GFX fonts)
+    g->setFont(&FreeSans9pt7b);
+    g->setCursor(dx + 9, 56);
+    g->print("F");
+
+    printSmall("HUMIDITY", cx, 64);
+    g->setFont(&FreeSansBold12pt7b);
+    snprintf(buf, sizeof(buf), "%d%%", (int)lroundf(s.hum));
+    g->setCursor(cx, 93);
+    g->print(buf);
+  }
+
+  if (footer[0]) {
+    g->drawFastHLine(0, 104, W, GxEPD_BLACK);
+    printSmall(footer, 4, 110);
+  }
+  push();
+}
+
+// ---- Setup portal: QR and join details on one screen ----
 void setupScreen(bool qrPhase, const char* apName, const char* apPassword) {
   (void)qrPhase;   // everything fits on one screen; no need to alternate (and re-flash) every 8 s
   if (!beginScreen(String("S|") + apName + "|" + apPassword)) return;

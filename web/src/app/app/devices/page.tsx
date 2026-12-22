@@ -126,11 +126,11 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
         <Card title="Add a sensor" className="scroll-mt-20" >
           <div id="claim" />
           <p className="mb-3 text-sm text-muted">
-            Sensors you order are added for you. For a gift or one bought in a shop, enter the claim code from the label on the bottom (or scan its QR code with your phone camera).
+            Sensors you order are added for you. For a gift or one bought in a shop, scan the QR code on the sensor&apos;s screen with your phone camera, or enter the claim code shown there or on its label.
           </p>
           <ActionForm action={claim} submit="Add sensor">
             <Field label="Claim code">
-              <Input name="code" defaultValue={sp.code ?? ''} placeholder="XXXX-XXXX-XXXX" autoCapitalize="characters" autoComplete="off" required className="font-mono tracking-wider" />
+              <Input name="code" defaultValue={sp.code ?? ''} placeholder="XXXX-XXXX" autoCapitalize="characters" autoComplete="off" required className="font-mono tracking-wider" />
             </Field>
             <Field label="Room (optional)">
               <Input name="room" placeholder="e.g. Bedroom" maxLength={40} />

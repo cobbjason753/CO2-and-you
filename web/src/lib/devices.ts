@@ -1,6 +1,7 @@
 import { q, one, tx, type Db } from './db'
 import { hashClaimCode, newClaimCode, encrypt } from './crypto'
 import { rateLimit } from './ratelimit'
+import { deviceShowingCode } from './screen-codes'
 
 export const DEVICE_ID_RE = /^esp32-[0-9A-F]{12}$/
 
@@ -44,8 +45,10 @@ const prettifyLegacy = (s: string) => s.replace(/-/g, ' ').replace(/\b\w/g, (m) 
 export async function unassignDevice(c: Db, deviceId: string, status: 'in_stock' | 'returned' | 'defective' | 'revoked' = 'in_stock') {
   await q('UPDATE device_assignments SET ended_at = now() WHERE device_id = $1 AND ended_at IS NULL', [deviceId], c)
   await q(
-    // claim_used_at is cleared so the label works again for the next owner (gift, resale).
-    `UPDATE devices SET house_id = NULL, room_id = NULL, status = $2, assigned_at = NULL, target_fw = NULL, claim_used_at = NULL WHERE id = $1`,
+    // claim_used_at is cleared so the label works again for the next owner (gift, resale), and the
+    // screen is turned back on so it can show its claim code.
+    `UPDATE devices SET house_id = NULL, room_id = NULL, status = $2, assigned_at = NULL, target_fw = NULL, claim_used_at = NULL,
+            display_on = true WHERE id = $1`,
     [deviceId, status],
     c,
   )
@@ -94,17 +97,21 @@ export async function provisionDevice(c: Db, input: ProvisionInput): Promise<{ c
 
 export type ClaimResult = { ok: true; deviceId: string } | { ok: false; error: string }
 
-/** Customer enters the claim code from the label. Codes are hashed, single use and rate-limited. */
+/**
+ * Customer enters the claim code from the label, or the temporary one on the sensor's e-ink screen.
+ * Codes are hashed, single use and rate-limited.
+ */
 export async function claimDevice(userId: string, houseId: string, code: string, roomName: string): Promise<ClaimResult> {
   if (!(await rateLimit(`claim:${userId}`, 10, 3600))) return { ok: false, error: 'Too many attempts. Try again in an hour.' }
   const hash = hashClaimCode(code)
+  const showing = await deviceShowingCode(code)
   return tx(async (c) => {
     const d = await one<{ id: string; status: string; house_id: string | null; claim_used_at: Date | null; test_result: string }>(
-      'SELECT id, status, house_id, claim_used_at, test_result FROM devices WHERE claim_code_hash = $1 FOR UPDATE',
-      [hash],
+      'SELECT id, status, house_id, claim_used_at, test_result FROM devices WHERE CASE WHEN $2::text IS NULL THEN claim_code_hash = $1 ELSE id = $2 END FOR UPDATE',
+      [hash, showing],
       c,
     )
-    if (!d || d.claim_used_at) return { ok: false, error: "That code didn't match a device. Check it and try again." } as const
+    if (!d || (d.claim_used_at && !showing)) return { ok: false, error: "That code didn't match a device. Check it and try again." } as const
     if (d.house_id === houseId) return { ok: false, error: 'That device is already in this house.' } as const
     if (d.house_id || d.status !== 'in_stock') return { ok: false, error: 'That device belongs to someone else. Contact support if you think this is wrong.' } as const
     if (d.test_result !== 'pass') return { ok: false, error: 'That device did not pass its factory test. Please contact support.' } as const

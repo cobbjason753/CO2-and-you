@@ -5,6 +5,7 @@ import { rateLimit } from './ratelimit'
 import { otaOfferFor, type OtaOffer } from './firmware'
 import { evaluateCo2, resolveOffline } from './alerts'
 import { cleanScreenCode } from './screens'
+import { screenCodeFor } from './screen-codes'
 
 export type ApiResult = { status: number; body: Record<string, unknown> }
 
@@ -165,12 +166,22 @@ export async function handleReadings(raw: string, h: { deviceId: string | null; 
     await q('UPDATE devices SET screen = $2 WHERE id = $1', [id, screen]).catch((e) => console.warn('screen not saved (run migration 010?)', e?.message))
   }
 
+  // Temporary claim code for the e-ink screen of a unit that isn't in a house. Also forgiving.
+  let claimCode = ''
+  if (!dev.house_id)
+    claimCode = await screenCodeFor(id).catch((e) => {
+      console.warn('no screen code (run migration 011?)', e?.message)
+      return ''
+    })
+
   return {
     status: 200,
     body: {
       accepted,
       received: list.length,
       claimed: !!dev.house_id,
+      // Shown with a QR code on the right of the e-ink screen until someone adds the unit; "" = none.
+      claim_code: claimCode,
       // Shown on the device's screen; renaming in the portal reaches the device on its next upload.
       name: dev.house_id ? (dev.room_name ?? '') : '',
       // Screen and LED on/off, set by the owner in the portal (firmware v8+).
