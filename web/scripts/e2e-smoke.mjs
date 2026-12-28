@@ -36,7 +36,7 @@ async function upload(d, co2) {
 
 const browser = await chromium.launch()
 const staff = await (await browser.newContext()).newPage()
-const A = dev(), B = dev()
+const A = dev(), B = dev(), C = dev()
 const email = `e2e-${Date.now()}@example.com`
 
 step('staff signs in with password + authenticator code')
@@ -49,14 +49,14 @@ await staff.fill('input[name=code]', totp(STAFF_TOTP))
 await staff.click('button[type=submit]')
 await staff.waitForURL(/\/admin$/)
 
-step('provision two boards and read claim codes off the labels')
+step('provision three boards and read claim codes off the labels')
 await staff.goto(BASE + '/admin/provisioning')
 await staff.fill('input[name=fw]', '8')
-await staff.fill('textarea[name=devices]', `${A.id}\n${B.id}, pass, ${B.secret}`)
+await staff.fill('textarea[name=devices]', `${A.id}\n${B.id}, pass, ${B.secret}\n${C.id}, pass, ${C.secret}`)
 await staff.click('text=Register and make labels')
-await staff.waitForSelector('text=2 labels ready')
+await staff.waitForSelector('text=3 labels ready')
 const codes = await staff.locator('.print-area .font-mono').allTextContents()
-if (codes.length !== 2) fail('expected 2 claim codes')
+if (codes.length !== 3) fail('expected 3 claim codes')
 const claimB = codes[1]
 
 step('device A enrolls itself (trust on first use)')
@@ -136,6 +136,28 @@ if (!body.includes('Main kitchen') || !body.includes('Nursery')) fail('csv missi
 step('the customer cannot see the admin area or another house')
 await cust.goto(BASE + '/admin')
 if (!cust.url().endsWith('/app')) fail('customer reached admin: ' + cust.url())
+
+step('someone without an account scans device C, signs up by email and gets the sensor')
+const newEmail = `e2e-new-${Date.now()}@example.com`
+const fresh = await (await browser.newContext()).newPage()
+await fresh.goto(BASE + '/claim?code=' + encodeURIComponent(codes[2]))
+await fresh.fill('input[name=email]', newEmail)
+await fresh.click('text=Email me a link')
+await fresh.waitForSelector('text=Check your email')
+await staff.goto(BASE + '/admin/emails')
+const signupMail = staff.locator('li', { hasText: newEmail }).first()
+await signupMail.locator('summary').click()
+const signupLink = (await signupMail.locator('pre').textContent()).match(/http\S+\/claim\/\S+/)?.[0]
+if (!signupLink) fail('no sign-up link in email')
+await fresh.goto(signupLink.replace(/^https?:\/\/[^/]+/, BASE))
+await fresh.fill('input[name=password]', 'correct-horse-9')
+await fresh.fill('input[name=confirm]', 'correct-horse-9')
+await fresh.fill('input[name=room]', 'Studio')
+await fresh.click('text=Create account & add sensor')
+await fresh.waitForURL(/claimed=named/)
+await fresh.waitForSelector('h2:text-is("Studio")')
+r = await upload(C, 800)
+if (r.json.name !== 'Studio') fail('sign-up device name: ' + JSON.stringify(r.json))
 
 await browser.close()
 console.log('✓ lifecycle passed')

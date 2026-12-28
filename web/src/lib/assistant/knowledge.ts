@@ -62,7 +62,7 @@ Scanning the QR code only joins the phone to the sensor's setup WiFi ("CO2AndYou
 5. If 192.168.4.1 won't load: check the phone is still on the CO2AndYou- network (not back on home WiFi or mobile data); set Private DNS to "Automatic" (Settings > Network & internet > Private DNS; on Samsung, Connections > More connection settings > Private DNS), because a named provider such as dns.google or an ad blocker's stops the page being found; pause any VPN or ad-blocking app; turn mobile data off.
 6. Third-party QR apps and some older phones don't support WiFi QR codes: join the network by hand in WiFi settings with the name and password from the sensor's screen, then open http://192.168.4.1.
 The setup page lists networks the sensor can see; pick the home network (2.4 GHz only), enter its password, tap Save. If none of this works, offer to pass it to support with the phone model and Android version.
-Sensors ordered from CobSci are linked to the customer's house when they ship. A sensor from somewhere else (a gift, a store, a second-hand unit) is added under Settings with the claim code printed on its label, or by scanning the label's QR code.
+Sensors ordered from CobSci are linked to the customer's house when they ship. A sensor from somewhere else (a gift, a store, a second-hand unit) is added under Settings with the claim code printed on its label, or by scanning the label's QR code. Someone without an account can scan the QR code (or open app.cobsci.com/claim and type the code), enter their email, and open the link we send: that creates the account and adds the sensor. The link works for 24 hours.
 
 # What the sensor's screen means
 - "Starting..." / "Checking CO2 sensor": normal for the first seconds after power-up.
