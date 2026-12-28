@@ -10,6 +10,7 @@ import { env } from '@/lib/env'
 import { str, UserError, type FormState } from '@/lib/action'
 import { audit } from '@/lib/audit'
 import { applyEmailChange } from '@/lib/email-change'
+import { startClaimSignup, finishClaimSignup } from '@/lib/claim-signup'
 
 const MIN_PW = 10
 const safeNext = (n: string) => (n.startsWith('/') && !n.startsWith('//') ? n : '')
@@ -132,6 +133,35 @@ export async function acceptInvite(_: FormState, d: FormData): Promise<FormState
   await createSession(userId, !existing?.totp_enabled)
   await q('UPDATE sessions SET current_house_id = $2 WHERE user_id = $1', [userId, t.data.house_id])
   redirect(existing?.totp_enabled ? '/login/2fa' : '/app')
+}
+
+/** Scanned a claim code without an account, step 1: email a link. */
+export async function claimSignup(_: FormState, d: FormData): Promise<FormState> {
+  try {
+    return { ok: await startClaimSignup(str(d, 'email'), str(d, 'code'), await clientIp()) }
+  } catch (e) {
+    if (e instanceof UserError) return { error: e.message }
+    throw e
+  }
+}
+
+/** Step 2: the emailed link. Creates the account, adds the sensor and signs in. */
+export async function completeClaimSignup(_: FormState, d: FormData): Promise<FormState> {
+  const password = String(d.get('password') ?? '')
+  if (password.length < MIN_PW) return { error: `Use at least ${MIN_PW} characters.` }
+  if (password !== String(d.get('confirm') ?? '')) return { error: "The two passwords don't match." }
+  const room = str(d, 'room')
+  let r: Awaited<ReturnType<typeof finishClaimSignup>>
+  try {
+    r = await finishClaimSignup(str(d, 'token'), { name: str(d, 'name'), password, room }, await clientIp())
+  } catch (e) {
+    if (e instanceof UserError) return { error: e.message }
+    throw e
+  }
+  await createSession(r.userId, !r.mfa)
+  await q('UPDATE sessions SET current_house_id = $2 WHERE user_id = $1', [r.userId, r.houseId])
+  const next = `/app/devices?claimed=${room ? 'named' : '1'}`
+  redirect(r.mfa ? `/login/2fa?next=${encodeURIComponent(next)}` : next)
 }
 
 /** Step 2 of an email change: the link sent to the new address. */

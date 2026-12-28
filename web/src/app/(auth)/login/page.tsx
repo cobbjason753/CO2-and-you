@@ -25,7 +25,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           Forgot password?
         </Link>
       </p>
-      <p className="mt-4 text-center text-xs text-muted">New here? Your account is created when you order. Check your welcome email for the link to set a password.</p>
+      <p className="mt-4 text-center text-xs text-muted">
+        New here? If you ordered from us, check your welcome email for the link to set a password. Got a sensor another way?{' '}
+        <Link href="/claim" className="font-medium text-brand">Create an account with its claim code</Link>.
+      </p>
     </>
   )
 }

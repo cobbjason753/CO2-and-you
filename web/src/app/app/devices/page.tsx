@@ -29,7 +29,7 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
   return (
     <div className="space-y-4">
       <PageHeader title="Settings" sub={`Sensors in ${house.name}`} />
-      {sp.claimed && <Notice tone="ok">Sensor added. Give it a room name below.</Notice>}
+      {sp.claimed && <Notice tone="ok">{sp.claimed === 'named' ? 'Sensor added.' : 'Sensor added. Give it a room name below.'}</Notice>}
       {!isOwner && <Notice>You&apos;re a viewer in this house, so you can see devices but not change them.</Notice>}
 
       {devices.length === 0 && <Empty title="No sensors yet">Add one below with the claim code on its label.</Empty>}

@@ -18,6 +18,7 @@ touches the database.
 - Dashboard: current CO2 / temperature / humidity per room with a good / fair / poor band, last-seen time, 24-hour sparkline, prompt to name new sensors.
 - History: 24 h / 7 d / 30 d / custom, rooms overlaid on one chart, CO2 / temperature / humidity, CSV export.
 - Devices: **name or rename a sensor's location in the portal** (this replaces the House ID / Location ID fields on the device's setup page — the new name reaches the sensor's screen within 5 minutes), move a sensor to another room, signal strength and firmware version, claim a sensor by its label code (or by scanning the label's QR code), remove a sensor.
+- **New customers start from the claim code**: scanning it without an account asks for an email address; the emailed link (24 hours, once) creates the account and house and adds the sensor. If the sensor already belongs to a house (it was ordered from us), its members get a link to sign in or set a password instead. See `src/lib/claim-signup.ts`.
 - Alerts: house CO2 level plus per-room overrides, sensor offline after N hours, email delivery, alert history.
 - Reports: **daily report** every morning after 7 am house time (the format from the CO2-and-you-reports repo: what to do, a 24-hour CO2 chart, each room against its past week), plus the weekly summary on Mondays. Each can be turned off; both can be previewed or emailed on demand.
 - Household: invite viewers by email, owner/viewer roles, rename house, time zone, several houses with a switcher.

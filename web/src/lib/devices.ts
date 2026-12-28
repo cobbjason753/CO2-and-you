@@ -95,6 +95,16 @@ export async function provisionDevice(c: Db, input: ProvisionInput): Promise<{ c
   return { claimCode }
 }
 
+/** Puts a device whose claim has been checked into the house, and uses up its label code. */
+export async function addClaimedDevice(c: Db, deviceId: string, houseId: string, roomName: string) {
+  await assignDevice(c, deviceId, houseId, 'claim')
+  await q('UPDATE devices SET claim_used_at = now() WHERE id = $1', [deviceId], c)
+  if (roomName.trim()) {
+    const roomId = await ensureRoom(c, houseId, roomName)
+    await q('UPDATE devices SET room_id = $2 WHERE id = $1', [deviceId, roomId], c)
+  }
+}
+
 export type ClaimResult = { ok: true; deviceId: string } | { ok: false; error: string }
 
 /**
@@ -115,12 +125,7 @@ export async function claimDevice(userId: string, houseId: string, code: string,
     if (d.house_id === houseId) return { ok: false, error: 'That device is already in this house.' } as const
     if (d.house_id || d.status !== 'in_stock') return { ok: false, error: 'That device belongs to someone else. Contact support if you think this is wrong.' } as const
     if (d.test_result !== 'pass') return { ok: false, error: 'That device did not pass its factory test. Please contact support.' } as const
-    await assignDevice(c, d.id, houseId, 'claim')
-    await q('UPDATE devices SET claim_used_at = now() WHERE id = $1', [d.id], c)
-    if (roomName.trim()) {
-      const roomId = await ensureRoom(c, houseId, roomName)
-      await q('UPDATE devices SET room_id = $2 WHERE id = $1', [d.id, roomId], c)
-    }
+    await addClaimedDevice(c, d.id, houseId, roomName)
     return { ok: true, deviceId: d.id } as const
   })
 }
