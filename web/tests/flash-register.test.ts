@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { one, q } from '../src/lib/db'
-import { registerFlashed } from '../src/lib/flash-register'
+import { registerFlashed, prepareReflash } from '../src/lib/flash-register'
 import { handleEnroll } from '../src/lib/ingest'
 import { createOrder, scanUnit } from '../src/lib/orders'
 import { fakeDevice, provisioned, upload, nowS } from './helpers'
@@ -53,6 +53,20 @@ describe('Flash & register', () => {
     // Uploads signed with the new key are accepted straight away (no enroll step needed).
     expect((await upload({ id: d.id, secret: newSecret }, [[nowS(), 600, 21, 40]])).status).toBe(200)
     expect((await q(`SELECT 1 FROM audit_log WHERE action = 'device.reflash' AND target_id = $1`, [d.id])).length).toBe(1)
+  })
+
+  it('a wiped board whose registration never finished can still enroll its new key', async () => {
+    const d = await provisioned()
+    await registerFlashed({ deviceId: d.id, secret: d.secret, fw: 15, sensorFound: true, screenFound: true }, actor)
+    const mac = d.id.slice(6).toLowerCase().match(/../g)!.join(':') // what the flasher reads from the chip
+    expect(await prepareReflash(mac, actor)).toEqual({ ok: true })
+    const wiped = { id: d.id, secret: 'ab'.repeat(32) }
+    expect((await handleEnroll(JSON.stringify({ device_id: d.id, secret: wiped.secret, fw: 15 }), '')).status).toBe(200)
+    expect((await upload(wiped, [])).body.claim_code).toHaveLength(8)
+    expect(await one(`SELECT 1 FROM audit_log WHERE action = 'device.flash_started' AND target_id = $1`, [d.id])).toBeTruthy()
+
+    expect(await prepareReflash(fakeDevice().id, actor)).toEqual({ ok: true }) // new board: nothing to clear
+    expect(await prepareReflash('nope', actor)).toMatchObject({ ok: false })
   })
 
   it('rejects a missing or malformed key', async () => {

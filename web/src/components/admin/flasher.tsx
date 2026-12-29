@@ -47,9 +47,12 @@ async function findPort(vid?: number, pid?: number): Promise<SerialPort | null> 
 
 export function Flasher({
   versions,
+  prepare,
   register,
 }: {
   versions: { version: number; stage: string }[]
+  /** Runs before the wipe, with the board's ID. */
+  prepare: (deviceId: string) => Promise<{ ok: true } | { ok: false; error: string }>
   register: (input: { deviceId: string; secret: string; fw: number | null; sensorFound: boolean; screenFound: boolean; screenType?: string; screenModel?: string; sensorDetail?: string; notes?: string }) => Promise<FlashResult>
 }) {
   const [supported, setSupported] = useState<boolean | null>(null)
@@ -70,6 +73,14 @@ export function Flasher({
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
   }, [log])
+
+  const busy = !['idle', 'done', 'error'].includes(step)
+  useEffect(() => {
+    if (!busy) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [busy])
 
   const append = (s: string) => setLog((l) => (l + s).slice(-20000))
 
@@ -177,6 +188,7 @@ export function Flasher({
     }
     const { ESPLoader, Transport } = await import('esptool-js')
     let transport: InstanceType<typeof Transport> | null = null
+    let wiped = false
     try {
       setStep('downloading')
       const res = await fetch(`/api/admin/factory-image?v=${encodeURIComponent(choice)}`)
@@ -190,7 +202,11 @@ export function Flasher({
       const chip = await loader.main()
       if (!/ESP32-S3/i.test(chip)) throw new Error(`This board is a ${chip}, not an ESP32-S3.`)
 
+      const ready = await prepare(await loader.chip.readMac(loader))
+      if (!ready.ok) throw new Error(ready.error)
+
       setStep('erasing')
+      wiped = true
       await loader.writeFlash({
         fileArray: [{ data: image, address: 0 }],
         flashMode: 'keep',
@@ -221,7 +237,8 @@ export function Flasher({
       setCount((n) => n + 1)
       setStep('done')
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      const msg = e instanceof Error ? e.message : String(e)
+      setError(wiped ? `Not finished: this board’s test result and new key were not saved. ${msg}` : msg)
       setStep('error')
       try {
         await transport?.disconnect()
@@ -273,7 +290,6 @@ export function Flasher({
   if (!versions.length)
     return <p className="text-sm text-muted">No firmware release yet. Add one in Admin › Firmware first.</p>
 
-  const busy = !['idle', 'done', 'error'].includes(step)
   return (
     <div className="space-y-4">
       <div className="no-print flex flex-wrap items-end gap-3">

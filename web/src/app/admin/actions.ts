@@ -12,7 +12,7 @@ import { qrSvg, code128Svg } from '@/lib/barcode'
 import { randomToken, sha256 } from '@/lib/crypto'
 import { sendEmail } from '@/lib/email'
 import { env } from '@/lib/env'
-import { registerFlashed, type FlashInput, type FlashResult } from '@/lib/flash-register'
+import { registerFlashed, prepareReflash, type FlashInput, type FlashResult } from '@/lib/flash-register'
 import { isKnownScreen, screenLabel } from '@/lib/screens'
 import { run, str, int, UserError, type FormState } from '@/lib/action'
 import { applyEmailChange, normalizeEmail } from '@/lib/email-change'
@@ -358,6 +358,11 @@ export async function setPilotGroup(_: FormState, d: FormData): Promise<FormStat
 
 // ---------- Flash & register (browser flasher at Admin > Provisioning > Flash) ----------
 export type { FlashResult } from '@/lib/flash-register'
+
+export async function prepareBoardForFlash(deviceId: string) {
+  const { actor, ip } = await staff()
+  return prepareReflash(deviceId, actor, ip)
+}
 
 export async function registerFlashedBoard(input: FlashInput): Promise<FlashResult> {
   const { actor, ip } = await staff()

@@ -38,7 +38,13 @@ export async function fleetHealth() {
     latest?.v ? q(`${base} WHERE d.status = 'assigned' AND coalesce(d.fw_version, 0) < $1 ORDER BY d.fw_version NULLS FIRST LIMIT 200`, [latest.v]) : Promise.resolve([]),
     q(`${base} WHERE d.status = 'assigned' AND d.last_rssi < -80 AND d.last_seen_at > now() - interval '1 day' ORDER BY d.last_rssi LIMIT 200`),
     q(`SELECT * FROM unknown_devices ORDER BY last_seen_at DESC LIMIT 200`),
-    q(`${base} WHERE d.house_id IS NULL AND d.last_seen_at > now() - interval '7 days' ORDER BY d.last_seen_at DESC LIMIT 200`),
+    // Including units whose uploads are refused: they are trying, but last_seen_at only counts accepted uploads.
+    q(`SELECT d.id, d.house_id, d.status, d.fw_version, d.last_seen_at, d.last_rssi, d.ingest_errors, d.last_error, d.last_error_at, NULL AS room,
+              d.test_result, d.screen, d.secret_enc IS NOT NULL AS has_secret
+         FROM devices d
+        WHERE d.house_id IS NULL
+          AND (d.last_seen_at > now() - interval '7 days' OR (d.ingest_errors > 0 AND d.last_error_at > now() - interval '7 days'))
+        ORDER BY greatest(d.last_seen_at, d.last_error_at) DESC LIMIT 200`),
     // Checking in (firmware v10+) but no CO2 reading for 45+ minutes: the sensor module, not the network.
     q(`SELECT d.id, d.house_id, d.status, d.fw_version, d.last_seen_at, d.last_rssi, d.ingest_errors, d.last_error, d.last_error_at, r.name AS room,
               d.last_reading_at, d.sensor_state, d.device_note
