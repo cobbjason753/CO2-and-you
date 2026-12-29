@@ -30,3 +30,31 @@ export function claimCodeStatus(d: UnclaimedDevice, now = Date.now()): { showing
   if (!d.last_seen_at || now - d.last_seen_at.getTime() > 3600_000) return no('Offline. It gets a new code when it checks in again.')
   return { showing: true, text: 'Showing its claim code' }
 }
+
+export type Release = {
+  created_at: Date
+  /** Last time it left a house; null = it has never been in one. */
+  released_at: Date | null
+  /** Audit entry written together with that, if any. */
+  release_action: string | null
+  /** How it had got into that house: packing, claim or staff. */
+  release_how: string | null
+}
+
+const RELEASED: Record<string, string> = {
+  'device.remove_by_customer': 'Removed by its owner',
+  'user.deleted_self': 'Owner deleted their account',
+  'device.returned': 'Marked returned',
+  'device.defective': 'Marked defective',
+  'device.revoke': 'Credential revoked',
+  'device.unassign': 'Unassigned by staff',
+}
+
+/** How an unclaimed sensor came to be without a house, e.g. "Marked returned Dec 28, 2026". */
+export function howUnclaimed(d: Release): string {
+  const day = (t: Date) => t.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+  if (!d.released_at) return `Never in a house. Registered ${day(d.created_at)}`
+  // Leaving an unshipped, cancelled or refunded order has no entry of its own on the device.
+  const what = RELEASED[d.release_action ?? ''] ?? (d.release_how === 'packing' ? 'Taken off its order' : 'Removed from its house')
+  return `${what} ${day(d.released_at)}`
+}
