@@ -184,8 +184,9 @@ export async function handleReadings(raw: string, h: { deviceId: string | null; 
       claim_code: claimCode,
       // Shown on the device's screen; renaming in the portal reaches the device on its next upload.
       name: dev.house_id ? (dev.room_name ?? '') : '',
-      // Screen and LED on/off, set by the owner in the portal (firmware v8+).
-      display: dev.display_on !== false,
+      // Screen and LED on/off, set by the owner in the portal (firmware v8+). Always on without an
+      // owner, so an earlier owner's setting can't hide the claim code.
+      display: !dev.house_id || dev.display_on !== false,
       // Screen model staff assigned in Admin, "" = the device detects it. Firmware that drives
       // both screens saves it and restarts if it changes the screen in use; older firmware ignores it.
       screen: dev.screen_assigned ?? '',

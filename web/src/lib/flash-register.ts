@@ -29,6 +29,22 @@ export type FlashResult =
   | { ok: false; error: string }
 
 /**
+ * Called just before the browser flasher wipes a board. Wiping erases the board's key, so the key on
+ * file is cleared first: if anything goes wrong before registerFlashed (start-up log missed, page
+ * closed), the board can still enroll its new key by itself instead of being refused from then on.
+ * If the wipe never happens, the board simply enrolls its current key again.
+ */
+export async function prepareReflash(deviceId: string, actor: Actor, ip = ''): Promise<{ ok: true } | { ok: false; error: string }> {
+  const id = normalizeDeviceId(deviceId)
+  if (!DEVICE_ID_RE.test(id)) return { ok: false, error: `Could not read the board's ID (got "${deviceId}").` }
+  await tx(async (c) => {
+    const known = await one('UPDATE devices SET secret_enc = NULL, secret_set_at = NULL, ingest_errors = 0, last_error = NULL WHERE id = $1 RETURNING id', [id], c)
+    if (known) await audit(actor, 'device.flash_started', { type: 'device', id }, {}, ip, c)
+  })
+  return { ok: true }
+}
+
+/**
  * Registers a board right after the browser flasher wiped and flashed it and read its start-up log.
  * New board: registered with its key pinned (more secure than learning it on first contact).
  * Existing board (re-flash): keeps its house and room; gets the new key, because flashing erased the old one.

@@ -71,7 +71,7 @@ Reply 200:
   it on the right with a QR code for `https://app.cobsci.com/C/<code>` (sent in capitals, so the QR
   stays small). Works for 24 h; the server replaces it at 22 h and after every change of owner.
 - `name` — the room name set in the portal (`""` until named). Shown on the device screen.
-- `display` — the owner's "Screen & light" setting from the portal. `false` = turn the
+- `display` — the owner's "Screen & light" setting from the portal (always `true` for a unit that isn't in a house). `false` = turn the
   screen and LED off (firmware v8+; setup screens still show).
 - `screen` — the screen model staff assigned to this unit in Admin, or `""` to let the unit detect
   it. Firmware that drives both screens saves it and restarts if that changes the screen in use.

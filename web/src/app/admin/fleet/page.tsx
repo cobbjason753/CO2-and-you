@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { fleetHealth, screenFleet } from '@/lib/metrics'
 import { SCREEN_MODELS, screenLabel } from '@/lib/screens'
+import { claimCodeStatus } from '@/lib/claim-status'
 import { timeAgo } from '@/lib/units'
 import { Card, PageHeader, Table } from '@/components/ui'
 
@@ -59,7 +60,16 @@ export default async function FleetPage() {
       <Card title={`Failing uploads, last 24 h (${f.failing.length})`} className="scroll-mt-24"><div id="failing" /><DevTable rows={f.failing} extra={(d) => `${d.ingest_errors}× ${d.last_error}`} /></Card>
       <Card title={`Outdated firmware (${f.outdated.length})`}><DevTable rows={f.outdated} /></Card>
       <Card title={`Weak signal, below -80 dBm (${f.weak.length})`}><DevTable rows={f.weak} /></Card>
-      <Card title={`Unclaimed but reporting (${f.unclaimed.length})`}><p className="mb-2 text-xs text-muted">Gifts, retail units or packing mistakes. Their readings aren&apos;t stored until claimed.</p><DevTable rows={f.unclaimed} /></Card>
+      <Card title={`Unclaimed but reporting (${f.unclaimed.length})`}>
+        <p className="mb-2 text-xs text-muted">Gifts, retail units or packing mistakes. Their readings aren&apos;t stored until claimed. Each should show a claim code on its screen; if not, the last column says why.</p>
+        <DevTable
+          rows={f.unclaimed}
+          extra={(d) => {
+            const s = claimCodeStatus(d)
+            return <span className={s.showing ? 'text-good' : 'font-medium text-fair'}>{s.text}</span>
+          }}
+        />
+      </Card>
       <Card title={`Unknown devices (${f.unknown.length})`} className="scroll-mt-24">
         <div id="unknown" />
         <Table head={['DEVICE_ID', 'FW', 'Attempts', 'Last IP', 'Last seen', '']}>
