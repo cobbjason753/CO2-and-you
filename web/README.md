@@ -34,7 +34,7 @@ touches the database.
 **Admin and back office (`/admin`, staff only, two-step verification required, every action audited)**
 - Provisioning: register flashed boards (DEVICE_ID, firmware, test result, optional device secret), print labels (QR of claim link + claim code + DEVICE_ID barcode), unknown devices trying to connect.
 - Packing station: paid unshipped orders, scan units (rejects unknown / failed test / already assigned), count check, address label unlocks when the count matches, mark shipped → welcome or "new sensors" email. Manual orders for testing or phone orders.
-- Customer lookup by email, name, order number, HOUSE_ID or DEVICE_ID: houses, members, devices, subscription, orders, alerts, support requests; send a password link.
+- Customer lookup by email, name, order number, HOUSE_ID or DEVICE_ID: houses, members, devices, subscription, orders, alerts, support requests; send a password link; delete a user (admins only, after typing their email to confirm; refused for staff accounts, live Stripe subscriptions and unshipped orders).
 - Device actions: unassign, reassign to a HOUSE_ID, mark returned / defective, restock, reset or revoke its credential, reissue claim code and label, force a firmware version, pilot group.
 - Fleet health: offline, failing uploads, outdated firmware, weak signal, unclaimed but reporting, unknown.
 - Firmware releases: upload a `.bin` or link a GitHub Release asset, draft → pilot → general → retired.

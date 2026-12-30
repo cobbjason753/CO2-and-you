@@ -40,8 +40,18 @@ export async function fleetHealth() {
     q(`SELECT * FROM unknown_devices ORDER BY last_seen_at DESC LIMIT 200`),
     // Including units whose uploads are refused: they are trying, but last_seen_at only counts accepted uploads.
     q(`SELECT d.id, d.house_id, d.status, d.fw_version, d.last_seen_at, d.last_rssi, d.ingest_errors, d.last_error, d.last_error_at, NULL AS room,
-              d.test_result, d.screen, d.secret_enc IS NOT NULL AS has_secret
+              d.test_result, d.screen, d.secret_enc IS NOT NULL AS has_secret,
+              d.created_at, a.ended_at AS released_at, a.how AS release_how, l.action AS release_action
          FROM devices d
+         LEFT JOIN LATERAL (SELECT house_id, how, ended_at FROM device_assignments
+                             WHERE device_id = d.id AND ended_at IS NOT NULL ORDER BY ended_at DESC, id DESC LIMIT 1) a ON true
+         -- Written in the same transaction as the removal, so the timestamps are identical.
+         LEFT JOIN LATERAL (SELECT action FROM audit_log
+                             WHERE at = a.ended_at
+                               AND ((target_type = 'device' AND target_id = d.id
+                                     AND action IN ('device.remove_by_customer','device.returned','device.defective','device.revoke','device.unassign'))
+                                 OR (action IN ('user.deleted_self','user.deleted_by_admin') AND details->'houses_deleted' ? a.house_id))
+                             LIMIT 1) l ON true
         WHERE d.house_id IS NULL
           AND (d.last_seen_at > now() - interval '7 days' OR (d.ingest_errors > 0 AND d.last_error_at > now() - interval '7 days'))
         ORDER BY greatest(d.last_seen_at, d.last_error_at) DESC LIMIT 200`),

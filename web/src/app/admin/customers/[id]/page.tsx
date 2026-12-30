@@ -2,13 +2,16 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { q, one } from '@/lib/db'
 import { timeAgo, isOnline } from '@/lib/units'
-import { Card, PageHeader, Table, Badge, Field, Input } from '@/components/ui'
+import { Card, PageHeader, Table, Badge, Notice, Field, Input } from '@/components/ui'
 import { ActionForm } from '@/components/forms'
-import { resendWelcome, changeUserEmail } from '../../actions'
+import { requireStaff } from '@/lib/auth'
+import { soleHouses, deleteBlocker } from '@/lib/delete-user'
+import { resendWelcome, changeUserEmail, deleteUser } from '../../actions'
 
 export const metadata = { title: 'Customer' }
 
 export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
+  const { user: me } = await requireStaff()
   const { id } = await params
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound()
   const u = await one<any>('SELECT * FROM users WHERE id = $1', [id])
@@ -19,6 +22,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
     `SELECT d.*, r.name AS room FROM devices d LEFT JOIN rooms r ON r.id = d.room_id WHERE d.house_id = ANY($1) ORDER BY d.house_id, r.name`,
     [houseIds],
   )
+  const sole = await soleHouses(id)
   const members = await q<any>(`SELECT m.house_id, u.email, m.role FROM house_members m JOIN users u ON u.id = m.user_id WHERE m.house_id = ANY($1) AND m.user_id <> $2`, [houseIds, id])
   const subs = await q<any>('SELECT * FROM subscriptions WHERE user_id = $1 ORDER BY updated_at DESC', [id])
   const orders = await q<any>('SELECT * FROM orders WHERE user_id = $1 OR lower(email) = lower($2) ORDER BY created_at DESC', [id, u.email])
@@ -27,6 +31,12 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
     [houseIds],
   )
   const support = await q<any>('SELECT id, subject, status, created_at FROM support_requests WHERE user_id = $1 ORDER BY created_at DESC LIMIT 10', [id])
+
+  const canDelete = me.role === 'admin' && me.id !== id
+  const blocker = canDelete ? await deleteBlocker(id) : null
+  const goingHouses = canDelete ? houses.filter((h) => sole.includes(h.id)) : []
+  const releasedCount = devices.filter((d) => sole.includes(d.house_id)).length
+  const losingAccess = members.filter((m) => sole.includes(m.house_id)).map((m) => m.email)
 
   return (
     <div className="space-y-4">
@@ -116,6 +126,39 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
           <ul className="text-sm">
             {support.map((s) => <li key={s.id}>#{s.id} {s.subject} · {s.status} · {new Date(s.created_at).toLocaleDateString('en-US')}</li>)}
           </ul>
+        </Card>
+      )}
+      {canDelete && (
+        <Card title="Delete user" className="border-danger/30">
+          {blocker ? (
+            <Notice tone="warn">Can&apos;t be deleted yet. {blocker}</Notice>
+          ) : (
+            <details>
+              <summary className="cursor-pointer text-sm font-medium text-danger">Delete {u.email}…</summary>
+              <div className="mt-3 space-y-3 text-sm">
+                <p>This permanently deletes the account and signs them out everywhere. It can&apos;t be undone.</p>
+                <ul className="list-disc space-y-1 pl-5 text-muted">
+                  {goingHouses.length > 0 ? (
+                    <li>
+                      Deleted with all their readings: <b className="text-ink">{goingHouses.map((h) => h.name).join(', ')}</b>
+                    </li>
+                  ) : (
+                    <li>No houses are deleted.</li>
+                  )}
+                  {releasedCount > 0 && <li>{releasedCount} sensor{releasedCount === 1 ? ' goes' : 's go'} back in stock and can be claimed again.</li>}
+                  {losingAccess.length > 0 && <li>These people lose access to those houses: {losingAccess.join(', ')}</li>}
+                  {houses.length > goingHouses.length && <li>Houses that someone else owns are kept.</li>}
+                  <li>Order history, support requests and the audit log are kept.</li>
+                </ul>
+                <ActionForm action={deleteUser} submit="Delete user permanently" kind="danger" size="sm" confirm={`Permanently delete ${u.email}? This can't be undone.`}>
+                  <input type="hidden" name="user" value={u.id} />
+                  <Field label={`Type ${u.email} to confirm`}>
+                    <Input name="confirm_email" autoComplete="off" autoCapitalize="none" spellCheck={false} required />
+                  </Field>
+                </ActionForm>
+              </div>
+            </details>
+          )}
         </Card>
       )}
     </div>

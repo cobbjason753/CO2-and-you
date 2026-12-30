@@ -2,13 +2,14 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { q, one } from '@/lib/db'
 import { normalizeDeviceId } from '@/lib/devices'
-import { Card, PageHeader, Input, Table, buttonClass } from '@/components/ui'
+import { Card, Notice, PageHeader, Input, Table, buttonClass } from '@/components/ui'
 
 export const metadata = { title: 'Customers' }
 
 /** Search by email, order number, HOUSE_ID or DEVICE_ID. Exact device / house hits jump straight there. */
-export default async function CustomersPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const term = ((await searchParams).q ?? '').trim()
+export default async function CustomersPage({ searchParams }: { searchParams: Promise<{ q?: string; deleted?: string }> }) {
+  const sp = await searchParams
+  const term = (sp.q ?? '').trim()
   let users: any[] = []
   if (term) {
     const dev = await one<{ id: string; house_id: string | null }>('SELECT id, house_id FROM devices WHERE id = $1', [normalizeDeviceId(term)])
@@ -33,6 +34,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   return (
     <div className="space-y-4">
       <PageHeader title="Customer lookup" />
+      {typeof sp.deleted === 'string' && <Notice tone="ok">Deleted {sp.deleted}.</Notice>}
       <form className="flex gap-2">
         <Input name="q" defaultValue={term} placeholder="Email, name, order #, HOUSE_ID or DEVICE_ID" autoFocus />
         <button className={buttonClass('primary')}>Search</button>

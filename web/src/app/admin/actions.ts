@@ -15,6 +15,7 @@ import { env } from '@/lib/env'
 import { registerFlashed, prepareReflash, type FlashInput, type FlashResult } from '@/lib/flash-register'
 import { isKnownScreen, screenLabel } from '@/lib/screens'
 import { run, str, int, UserError, type FormState } from '@/lib/action'
+import { deleteUserAsAdmin } from '@/lib/delete-user'
 import { applyEmailChange, normalizeEmail } from '@/lib/email-change'
 
 async function staff() {
@@ -276,6 +277,18 @@ export async function changeUserEmail(_: FormState, d: FormData): Promise<FormSt
     ], 'email_changed')
     return `Email changed from ${old} to ${email}. Both addresses were notified.`
   }, '/admin/customers')
+}
+
+/** Permanently deletes a customer. Admins only; they type the customer's email to confirm. */
+export async function deleteUser(_: FormState, d: FormData): Promise<FormState> {
+  return run(async () => {
+    const { user } = await requireStaff({ adminOnly: true })
+    const ip = await clientIp()
+    const id = str(d, 'user')
+    if (!/^[0-9a-f-]{36}$/.test(id)) throw new UserError('Unknown user')
+    const { email } = await tx((c) => deleteUserAsAdmin(c, id, str(d, 'confirm_email'), { id: user.id, email: user.email }, ip))
+    redirect(`/admin/customers?deleted=${encodeURIComponent(email)}`)
+  })
 }
 
 export async function setRole(_: FormState, d: FormData): Promise<FormState> {
