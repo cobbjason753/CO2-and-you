@@ -50,7 +50,7 @@ export async function fleetHealth() {
                              WHERE at = a.ended_at
                                AND ((target_type = 'device' AND target_id = d.id
                                      AND action IN ('device.remove_by_customer','device.returned','device.defective','device.revoke','device.unassign'))
-                                 OR (action = 'user.deleted_self' AND details->'houses_deleted' ? a.house_id))
+                                 OR (action IN ('user.deleted_self','user.deleted_by_admin') AND details->'houses_deleted' ? a.house_id))
                              LIMIT 1) l ON true
         WHERE d.house_id IS NULL
           AND (d.last_seen_at > now() - interval '7 days' OR (d.ingest_errors > 0 AND d.last_error_at > now() - interval '7 days'))

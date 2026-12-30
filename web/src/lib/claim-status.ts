@@ -44,6 +44,7 @@ export type Release = {
 const RELEASED: Record<string, string> = {
   'device.remove_by_customer': 'Removed by its owner',
   'user.deleted_self': 'Owner deleted their account',
+  'user.deleted_by_admin': "Owner's account deleted by an admin",
   'device.returned': 'Marked returned',
   'device.defective': 'Marked defective',
   'device.revoke': 'Credential revoked',

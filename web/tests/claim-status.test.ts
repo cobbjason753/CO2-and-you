@@ -65,6 +65,7 @@ describe('how a sensor became unclaimed', () => {
     expect(await release('claim', 'device.returned')).toMatch(/^Marked returned \w{3} \d/)
     expect(await release('claim', 'device.remove_by_customer')).toMatch(/^Removed by its owner/)
     expect(await release('claim', 'user.deleted_self', { houses_deleted: [house] })).toMatch(/^Owner deleted their account/)
+    expect(await release('claim', 'user.deleted_by_admin', { houses_deleted: [house] })).toMatch(/^Owner's account deleted by an admin/)
     expect(await release('claim', 'user.deleted_self', { houses_deleted: ['HOTHER'] })).toMatch(/^Removed from its house/)
     expect(await release('packing')).toMatch(/^Taken off its order/)
   })

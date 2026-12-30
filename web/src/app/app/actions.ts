@@ -19,6 +19,7 @@ import { saveSubscription, removeSubscription, pushToUsers, pushEnabled, type Su
 import { env } from '@/lib/env'
 import { run, str, int, UserError, type FormState } from '@/lib/action'
 import { createSupportRequest, SupportRateLimited } from '@/lib/support'
+import { deleteUserData } from '@/lib/delete-user'
 import { assertEmailAvailable, normalizeEmail } from '@/lib/email-change'
 import { normalizeZip, zipPoint, refreshOutdoor } from '@/lib/outdoor'
 import { after } from 'next/server'
@@ -390,21 +391,8 @@ export async function deleteAccount(_: FormState, d: FormData): Promise<FormStat
   if (!(await verifyPassword(String(d.get('password') ?? ''), user.password_hash))) return { error: 'Password is wrong.' }
   if (str(d, 'confirm') !== 'DELETE') return { error: 'Type DELETE to confirm.' }
   await tx(async (c) => {
-    // Houses where this user is the only owner are deleted with their readings; devices are released.
-    const sole = await q<{ house_id: string }>(
-      `SELECT m.house_id FROM house_members m WHERE m.user_id = $1 AND m.role = 'owner'
-         AND NOT EXISTS (SELECT 1 FROM house_members o WHERE o.house_id = m.house_id AND o.role = 'owner' AND o.user_id <> $1)`,
-      [user.id],
-      c,
-    )
-    for (const { house_id } of sole) {
-      const devs = await q<{ id: string }>('SELECT id FROM devices WHERE house_id = $1', [house_id], c)
-      for (const dv of devs) await unassignDevice(c, dv.id, 'in_stock')
-      await q('DELETE FROM readings WHERE house_id = $1', [house_id], c)
-      await q('DELETE FROM houses WHERE id = $1', [house_id], c)
-    }
-    await audit({ id: user.id, email: user.email }, 'user.deleted_self', { type: 'user', id: user.id }, { houses_deleted: sole.map((s) => s.house_id) }, '', c)
-    await q('DELETE FROM users WHERE id = $1', [user.id], c)
+    const houses = await deleteUserData(c, user.id)
+    await audit({ id: user.id, email: user.email }, 'user.deleted_self', { type: 'user', id: user.id }, { houses_deleted: houses }, '', c)
   })
   await destroySession()
   redirect('/login')
